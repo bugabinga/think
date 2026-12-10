@@ -49,24 +49,13 @@ if (import.meta.env.DEV) {
 	$("help-btn").after(iconButton(TUNE, "Physics tuning", () => toggleCard(tune), { class: "" }))
 }
 // a press on the canvas or Escape closes an open card, and does nothing else
-addEventListener(
-	"pointerdown",
-	(e) => {
-		if (e.target !== renderer.canvas || cards.every((c) => c.hidden)) return
-		for (const c of cards) c.hidden = true
-		e.stopPropagation()
-	},
-	{ capture: true },
-)
-addEventListener(
-	"keydown",
-	(e) => {
-		if (e.key !== "Escape" || cards.every((c) => c.hidden)) return
-		for (const c of cards) c.hidden = true
-		e.stopPropagation()
-	},
-	{ capture: true },
-)
+const closeCards = (e: Event) => {
+	if (cards.every((c) => c.hidden)) return
+	for (const c of cards) c.hidden = true
+	e.stopPropagation()
+}
+addEventListener("pointerdown", (e) => e.target === renderer.canvas && closeCards(e), { capture: true })
+addEventListener("keydown", (e) => e.key === "Escape" && closeCards(e), { capture: true })
 
 /* keep the node being edited clear of the sheet: pan it to the middle of the free side */
 sheet.onShow = (i, s) => {

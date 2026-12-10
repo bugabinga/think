@@ -29,7 +29,7 @@ export const LIMITS = {
 	title: 200,
 	icon: 80,
 	note: 100_000,
-	colors: 8,
+	colors: 8, // the palette's size
 	coord: 1e7,
 }
 const KEPT_FLAGS = F.UserColor | F.Linked

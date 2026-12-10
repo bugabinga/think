@@ -63,7 +63,7 @@ export function inkOn(bg: string, light: string, dark: string) {
 const inks = new Map<string, string>()
 
 /** Relative luminance. */
-export function luminance(hex: string) {
+function luminance(hex: string) {
 	const [r, g, b] = rgb(hex).map((v) => {
 		const c = v / 255
 		return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4

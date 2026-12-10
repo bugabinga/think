@@ -1,13 +1,16 @@
 import type { Doc } from "./doc"
 
-/** Unbounded undo/redo over whole-document snapshots. Strings are shared between snapshots, so they are cheap. */
+/** Undo steps kept; older ones are forgotten. */
+const DEPTH = 500
+
+/** Undo/redo over whole-document snapshots. Strings are shared between snapshots, so they are cheap. */
 export class History {
 	private past: Doc[] = []
 	private future: Doc[] = []
 
 	/** Records the state before a change. */
 	push(before: Doc) {
-		this.past.push(before)
+		if (this.past.push(before) > DEPTH) this.past.shift()
 		this.future.length = 0
 	}
 

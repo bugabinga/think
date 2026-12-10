@@ -105,6 +105,30 @@ test("an idle tab follows another tab's saves, so its own next change keeps them
 	await expect.poll(() => stored(page)).toEqual(["one", "two", "three"])
 })
 
+test("two open tabs go quiet after an edit, and the editing tab keeps its undo", async ({
+	page,
+	context,
+}) => {
+	await canvas(page, ["one"])
+	const other = await context.newPage()
+	await open(other)
+	await expect.poll(() => other.evaluate(() => window.think.app.g.nodeCount)).toBe(1)
+	await page.evaluate(() => {
+		const saves = new BroadcastChannel("think")
+		;(window as unknown as { saves: number }).saves = 0
+		saves.onmessage = () => (window as unknown as { saves: number }).saves++
+		const { app } = window.think
+		app.link([app.addNode(60, 40)], 0) // linked: the layout moves, then settles
+	})
+	await expect.poll(() => other.evaluate(() => window.think.app.g.nodeCount)).toBe(2)
+	await page.waitForTimeout(3000)
+	const saves = () => page.evaluate(() => (window as unknown as { saves: number }).saves)
+	const before = await saves()
+	await page.waitForTimeout(3000)
+	expect(await saves()).toBe(before)
+	expect(await page.evaluate(() => window.think.app.history.canUndo)).toBe(true)
+})
+
 test("Delete and Escape still work after clicking a toolbar button", async ({ page }) => {
 	const [a] = await place(page, [[600, 400]])
 	const p = await at(page, a)

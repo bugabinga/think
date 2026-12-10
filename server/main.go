@@ -213,13 +213,15 @@ func (s *store) put(r io.Reader) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, err := os.Stat(dst); err == nil {
+		now := time.Now()
+		os.Chtimes(dst, now, now) // shared again: last in line for eviction
 		return id, nil
 	}
 	if int64(len(b)) > s.quota {
 		return "", errFull
 	}
 	if s.used+int64(len(b)) > s.quota {
-		s.evict(int64(len(b)))
+		s.evict(int64(len(b)) + s.quota/10) // room for more than this one, so a full store doesn't rescan on every share
 	}
 	tmp, err := os.CreateTemp(s.dir, ".tmp-*")
 	if err != nil {

@@ -152,18 +152,27 @@ func TestStatic(t *testing.T) {
 
 func TestShareEvictsOldest(t *testing.T) {
 	one, _ := io.ReadAll(snap("0"))
-	ts := serverWith(t, 1024, int64(len(one))*2, 100, "")
-	ids := []string{}
-	for i := range 3 {
+	ts := serverWith(t, 1024, int64(len(one))*21/2, 100, "") // room for 10 and a half
+	share := func(i int) string {
 		res, id := do(t, "POST", ts.URL+"/api/shares", snap(strconv.Itoa(i)))
 		if res.StatusCode != 201 {
 			t.Fatalf("share %d: %d", i, res.StatusCode)
 		}
-		ids = append(ids, string(id))
 		time.Sleep(10 * time.Millisecond) // distinct modification times
+		return string(id)
 	}
-	for i, want := range []int{404, 200, 200} {
-		if res, _ := do(t, "GET", ts.URL+"/api/shares/"+ids[i], nil); res.StatusCode != want {
+	ids := []string{}
+	for i := range 10 {
+		ids = append(ids, share(i))
+	}
+	share(0)                     // shared again: now the newest
+	ids = append(ids, share(10)) // full: the two oldest go, leaving room for more than one
+	for i, id := range ids {
+		want := 200
+		if i == 1 || i == 2 {
+			want = 404
+		}
+		if res, _ := do(t, "GET", ts.URL+"/api/shares/"+id, nil); res.StatusCode != want {
 			t.Errorf("share %d: got %d, want %d", i, res.StatusCode, want)
 		}
 	}

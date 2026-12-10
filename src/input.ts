@@ -1,14 +1,13 @@
 import { type App, now } from "./app"
 import { clampZoom } from "./core/doc"
 import { F, type Graph } from "./core/graph"
+import { speed, type Trail } from "./speed"
 import type { Renderer } from "./view/render"
 
 const LONG_PRESS = 430
 /** Drag starts once the pointer moved this far (px): mouse, touch. */
 const SLOP = [4, 9]
 const TRASH_R = 64
-/** Pointer speed is measured over this window (ms). */
-const SPEED_WINDOW = 60
 
 /** Distance from a point to a segment. */
 function toSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
@@ -85,7 +84,7 @@ export class Input {
 	private last = { x: 0, y: 0 }
 	private screen = { x: 0, y: 0 }
 	/** Recent drag positions on screen, for the pointer speed. */
-	private trail: { t: number; x: number; y: number }[] = []
+	private trail: Trail = []
 	private bladeAt = { x: 0, y: 0 }
 	private cutting = false
 	trashShown = false
@@ -112,6 +111,7 @@ export class Input {
 		})
 		addEventListener("blur", () => {
 			this.space = false
+			if (this.mode !== "pan") c.style.cursor = ""
 		})
 	}
 
@@ -346,14 +346,12 @@ export class Input {
 		const dy = w.y - this.last.y
 		this.last = w
 		this.screen = { x: sx, y: sy }
-		this.trail.push({ t: performance.now(), x: sx, y: sy })
 		for (const s of app.selNodes) {
 			g.x[s] += dx
 			g.y[s] += dy
 		}
 		this.findCandidate()
-		this.refreshDrag()
-		app.wake()
+		app.wake() // the frame loop refreshes the rest of the drag
 	}
 
 	/** The nearest unselected node within snapping distance of the dragged set, and who would link to it. */
@@ -394,7 +392,10 @@ export class Input {
 		app.candidate = app.ghost.length ? best : -1
 	}
 
-	/** While dragging an unlinked selection, a bin appears; over it, a drop deletes. Called every frame. */
+	/**
+	 * Called every frame of a drag: the pointer speed (for tearing), the bin (shown while dragging an unlinked
+	 * selection; a drop over it deletes) and the targets that hold still.
+	 */
 	refreshDrag() {
 		if (this.mode !== "drag") return
 		const app = this.app
@@ -420,19 +421,10 @@ export class Input {
 			app.candidate = -1
 			app.ghost = []
 		}
-		app.sim.yank = this.speed() / app.cfg.tearSpeed
+		const t = performance.now()
+		this.trail.push({ t, ...this.screen })
+		app.sim.yank = speed(this.trail, t) / app.cfg.tearSpeed
 		this.holdTargets()
-	}
-
-	/** Pointer speed over the last few ms (screen px/s); falls to 0 once the pointer rests. */
-	private speed() {
-		const now = performance.now()
-		const tr = this.trail
-		while (tr.length > 2 && now - tr[1].t > SPEED_WINDOW) tr.shift()
-		const a = tr[0]
-		const b = tr[tr.length - 1]
-		const dt = Math.max(now - a.t, 16)
-		return tr.length > 1 ? (Math.hypot(b.x - a.x, b.y - a.y) * 1000) / dt : 0
 	}
 
 	/**
@@ -446,13 +438,13 @@ export class Input {
 		for (let t = 0; t < g.nodeEnd; t++) {
 			if (!g.alive(t) || g.flags[t] & F.Pinned) continue
 			let near = false
-			for (const s of app.selNodes) {
-				if (g.linkBetween(s, t) >= 0) {
-					near = false
+			for (const s of app.selNodes)
+				if (Math.abs(g.x[s] - g.x[t]) < g.hw[s] + g.hw[t] + reach && gap(g, s, t) < reach) {
+					near = true
 					break
 				}
-				if (Math.abs(g.x[s] - g.x[t]) < g.hw[s] + g.hw[t] + reach && gap(g, s, t) < reach) near = true
-			}
+			if (!near) continue
+			for (const s of app.selNodes) if (g.linkBetween(s, t) >= 0) near = false
 			if (near) g.vx[t] = g.vy[t] = 0
 		}
 	}
@@ -460,6 +452,7 @@ export class Input {
 	private endDrag(cancel: boolean) {
 		const app = this.app
 		const g = app.g
+		this.refreshDrag() // the bin under the pointer at release counts, even before a frame showed it
 		for (const s of app.selNodes) g.flags[s] &= ~F.Pinned
 		app.sim.yank = 0
 		app.dragging = false
@@ -482,6 +475,7 @@ export class Input {
 	private startBlade() {
 		const pr = this.press as Press
 		this.mode = "blade"
+		this.app.dragging = true
 		this.cutting = false
 		this.bladeAt = { x: pr.sx, y: pr.sy }
 		this.app.trail.push({ x: pr.sx, y: pr.sy, t: now() })
@@ -508,6 +502,7 @@ export class Input {
 
 	private endBlade() {
 		this.mode = null
+		this.app.dragging = false
 	}
 
 	/** Mouse wheel zooms; trackpad: pinch (ctrl+wheel) zooms, two-finger scroll pans. */
@@ -536,7 +531,7 @@ export class Input {
 		if (t?.closest?.("input,textarea,[contenteditable]")) return
 		const app = this.app
 		const mod = ev.metaKey || ev.ctrlKey
-		// in the sheet only undo/redo are global; a focused control keeps the keys that activate it
+		// in the sheet only shortcuts with Ctrl/Cmd are global; a focused control keeps the keys that activate it
 		if (!mod && t?.closest?.(".sheet")) return
 		if ((ev.key === " " || ev.key === "Enter") && t?.closest?.("button,a,[tabindex]")) return
 		const k = ev.key.toLowerCase()

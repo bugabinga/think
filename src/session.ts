@@ -7,6 +7,9 @@ import { toast } from "./ui/toast"
 const EMPTY: Doc = { v: 1, nodes: [], links: [] }
 /** Whether the URL carries a shared canvas: inline (#c=) or stored by the server (#s=). */
 const isShareLink = (hash: string) => /^#[cs]=/.test(hash)
+/** Whether two canvases hold the same nodes and links, whatever their view. */
+const sameContent = (a: Doc, b: Doc) =>
+	JSON.stringify([a.nodes, a.links]) === JSON.stringify([b.nodes, b.links])
 /** Sharing needs compression: loaded only when a link is made or opened. */
 const sharing = () => import("./share")
 
@@ -34,9 +37,12 @@ export function startSession(app: App) {
 	}
 	tabs.onmessage = async () => {
 		if (viewing || app.unsaved || app.dragging) return
-		const got = await own()
-		if (!got || typeof got.stored !== "object" || !got.stored || viewing || app.unsaved) return
-		app.replace(got.stored, true) // keeps this tab's view and selection
+		const doc = (await own())?.doc
+		if (!doc || viewing || app.unsaved || sameContent(doc, app.doc())) return // only the view moved there
+		app.replace(doc, true) // keeps this tab's view and selection
+		// the layout is the other tab's to settle: its next save brings it here. Settling here too
+		// would save, and the two tabs would follow each other forever.
+		app.awake = false
 		app.history.clear()
 		app.emit()
 		app.unsaved = false
@@ -54,11 +60,11 @@ export function startSession(app: App) {
 	const own = async () => {
 		const run = ++latest
 		const stored = await loadLocal()
-		return run === latest ? { stored } : undefined
+		return run === latest ? stored : undefined
 	}
 	const home = async () => {
 		const got = await own()
-		if (got) show(typeof got.stored === "object" && got.stored ? got.stored : EMPTY, false)
+		if (got) show(got.doc ?? EMPTY, false)
 	}
 
 	async function follow() {
@@ -79,14 +85,14 @@ export function startSession(app: App) {
 	$("keep").onclick = async () => {
 		const got = await own()
 		if (!got || !viewing) return
-		const previous = got.stored
+		const previous = got.doc
 		clearHash()
 		viewing = false
 		banner.hidden = true
 		app.unsaved = true
 		save()
 		if (!writable) return toast("Kept here, but it cannot be saved.")
-		if (typeof previous === "object" && previous)
+		if (previous)
 			toast(
 				"Kept. It replaced your previous canvas.",
 				[
@@ -123,15 +129,15 @@ export function startSession(app: App) {
 	return {
 		save,
 		async start() {
-			const stored = (await own())?.stored
-			if (stored === "locked")
+			const stored = await own()
+			if (stored?.problem === "locked")
 				toast("Your saved canvas could not be read. It is left untouched; changes here are not saved.", [
 					["OK", () => {}],
 				])
-			else if (stored === "unreadable")
+			else if (stored?.problem === "unreadable")
 				toast("Your saved canvas could not be read. It was set aside; starting fresh.", [["OK", () => {}]])
-			else if (stored) show(stored, false)
-			writable = stored !== "locked"
+			else if (stored?.doc) show(stored.doc, false)
+			writable = stored?.problem !== "locked"
 			await follow()
 			app.emit()
 			app.unsaved = false

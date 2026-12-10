@@ -15,13 +15,14 @@ export type Measure = (title: string, icon: string) => number
 
 export const now = () => performance.now()
 
+/** At most `max` UTF-16 units, never ending in half a surrogate pair. */
+const clip = (s: string, max: number) =>
+	s.length <= max ? s : s.slice(0, max).replace(/[\uD800-\uDBFF]$/, "")
+
 /**
  * Application state and every command that changes it. Input and UI call commands; the renderer reads state.
  * Each command records undo history, wakes the simulation and notifies listeners.
  */
-/** At most `max` UTF-16 units, never ending in half a surrogate pair. */
-const clip = (s: string, max: number) =>
-	s.length <= max ? s : s.slice(0, max).replace(/[\uD800-\uDBFF]$/, "")
 
 export class App {
 	readonly g = new Graph()
@@ -43,6 +44,7 @@ export class App {
 	hoverLink = -1
 	candidate = -1
 	ghost: number[] = []
+	/** A drag or blade swipe is under way: it records its own undo step, so undo and redo wait. */
 	dragging = false
 	trashHot = false
 
@@ -155,7 +157,6 @@ export class App {
 		if (d) this.replace(d, true)
 	}
 
-	/** Sizes a node to its content. */
 	/** Frames every node in a screen of `w`×`h` px, at most at natural size. */
 	showAll(w: number, h: number) {
 		const g = this.g

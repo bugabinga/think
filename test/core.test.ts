@@ -133,4 +133,16 @@ describe("history", () => {
 		h.push(d(5))
 		expect(h.canRedo).toBe(false)
 	})
+	it("keeps the last 500 steps", () => {
+		const h = new History()
+		const d = (n: number) => ({ v: 1 as const, nodes: [], links: [], view: { x: n, y: 0, z: 1 } })
+		for (let i = 0; i < 600; i++) h.push(d(i))
+		let last: number | undefined
+		let n = 0
+		for (let u = h.undo(d(600)); u; u = h.undo(d(0))) {
+			last = u.view?.x
+			n++
+		}
+		expect([n, last]).toEqual([500, 100])
+	})
 })

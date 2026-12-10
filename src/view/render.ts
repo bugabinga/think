@@ -368,7 +368,7 @@ export class Renderer {
 			if (g.x[i] + r > L + margin && g.x[i] - r < R - margin && g.y[i] > T + margin && g.y[i] < B - margin)
 				seen++
 		}
-		this.lost = seen === 0 && !app.empty
+		this.lost = seen === 0 && !app.empty && !app.dragging // what is dragged is under the pointer
 		for (const i of app.selNodes) if (g.flags[i] & F.Pinned) this.node(i, t, true, px, z)
 		if (app.born.size) animating = true
 
