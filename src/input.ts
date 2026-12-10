@@ -1,7 +1,7 @@
 import { type App, now } from "./app"
 import { clampZoom, LIMITS } from "./core/doc"
 import { F, type Graph } from "./core/graph"
-import { type Dir, freeSpot, reveal, step } from "./nav"
+import { type KeyHost, keyCommand } from "./keys"
 import { speed, type Trail } from "./speed"
 import { toast } from "./ui/toast"
 import type { Renderer } from "./view/render"
@@ -556,61 +556,33 @@ export class Input {
 		// in the sheet only shortcuts with Ctrl/Cmd are global; a focused control keeps the keys that activate it
 		if (!mod && t?.closest?.(".sheet")) return
 		if ((ev.key === " " || ev.key === "Enter") && t?.closest?.("button,a,[tabindex]")) return
-		const k = ev.key.toLowerCase()
-		// mid-gesture the gesture owns the canvas: only Escape (cancel) and Space (pan) apply
-		if (this.mode && this.mode !== "pan" && k !== "escape" && ev.code !== "Space") return
-		const one =
-			app.selNodes.size === 1 && !app.selLinks.size ? (app.selNodes.values().next().value as number) : -1
-		const printable = ev.key.length === 1 && ev.key !== " " && !mod && !ev.altKey
-		if (k === "n" && printable) {
-			ev.preventDefault() // always a new node, even with an untitled one selected
-			const i = this.place(...freeSpot(app))
-			if (i >= 0) this.onName(i)
-		} else if (one >= 0 && printable && !app.g.title[one]) {
-			ev.preventDefault() // typing on an untitled node names it
-			reveal(app, this.r.w, this.r.h, one)
-			this.onName(one, ev.key)
-		} else if (one >= 0 && ev.key === "F2") {
-			ev.preventDefault() // rename in place
-			reveal(app, this.r.w, this.r.h, one)
-			this.onName(one)
-		} else if (one >= 0 && ev.key === "Enter") {
-			ev.preventDefault()
-			this.onOpen(one)
-		} else if (ev.code === "Space") {
-			ev.preventDefault()
+		if (ev.code === "Space") {
+			ev.preventDefault() // held: the pointer pans
 			if (!ev.repeat && !this.space) {
 				this.space = true
 				if (!this.mode) this.r.canvas.style.cursor = "grab"
 			}
-		} else if (mod && k === "z") {
-			ev.preventDefault()
-			ev.shiftKey ? app.redo() : app.undo()
-		} else if (mod && k === "y") {
-			ev.preventDefault()
-			app.redo()
-		} else if (mod && k === "a") {
-			ev.preventDefault()
-			const all: number[] = []
-			for (let i = 0; i < app.g.nodeEnd; i++) if (app.g.alive(i)) all.push(i)
-			app.select(all)
-		} else if ((k === "delete" || k === "backspace") && !app.dragging) {
-			ev.preventDefault()
-			app.deleteSelection()
-		} else if (k === "home") {
-			ev.preventDefault()
-			app.showAll(this.r.w, this.r.h)
-		} else if (k === "escape") {
+		} else if (ev.key === "Escape") {
 			if (this.mode) this.cancel()
 			app.select([])
-		} else if (k.startsWith("arrow") && !mod) {
-			ev.preventDefault()
-			step(app, this.r.w, this.r.h, k.slice(5) as Dir, ev.shiftKey)
-		} else if (k === "l" && !mod && !ev.altKey && app.selNodes.size > 1) {
-			ev.preventDefault() // link the selection to the node selected last
-			const sel = [...app.selNodes]
-			const target = sel.pop() as number
-			app.link(sel, target)
-		}
+		} else if (this.mode && this.mode !== "pan") {
+			// mid-gesture the gesture owns the canvas
+		} else if (keyCommand(app, ev, this.keyHost)) ev.preventDefault()
 	}
+
+	/** What key commands may ask of this side. */
+	private keyHost: KeyHost = (() => {
+		const input = this
+		return {
+			get w() {
+				return input.r.w
+			},
+			get h() {
+				return input.r.h
+			},
+			place: (x, y) => input.place(x, y),
+			name: (i, text) => input.onName(i, text),
+			open: (i) => input.onOpen(i),
+		}
+	})()
 }

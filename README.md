@@ -92,8 +92,8 @@ src/view     Canvas2D renderer, group clouds, theme
 src/ui       toolbar, node sheet, icon picker, markdown, toasts
 src/icons    icon sources (emoji, Lucide) behind one interface
 src/main.ts     wiring and the frame loop
-src/app.ts      state and commands;  src/input.ts  pointer gestures and keys
-src/nav.ts      keyboard navigation;  src/speed.ts  pointer speed (for tearing)
+src/app.ts      state and commands;  src/input.ts  pointer gestures
+src/keys.ts     key commands;  src/speed.ts  pointer speed (for tearing)
 src/session.ts  your canvas vs a shared one;  src/store.ts  IndexedDB;  src/share.ts  share links
 server/      Go server
 ```

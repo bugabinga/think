@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { App } from "../src/app"
 import { rank } from "../src/icons/source"
-import { freeSpot, reveal, step } from "../src/nav"
+import { freeSpot, reveal, step } from "../src/keys"
 
 const app = () => new App((title) => 30 + title.length * 7)
 
