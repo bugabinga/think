@@ -147,7 +147,7 @@ describe("forces", () => {
 		g.x[a] = -400 // held far out: its link pulls on it all the while
 		for (let k = 0; k < 120; k++) s.step(STEP)
 		g.flags[a] &= ~F.Pinned
-		s.drop([a])
+		s.plant([a])
 		for (let k = 0; k < 100; k++) s.step(STEP)
 		expect(g.x[a]).toBe(-400) // while its neighbour comes to it
 		for (let k = 0; k < 600; k++) s.step(STEP)

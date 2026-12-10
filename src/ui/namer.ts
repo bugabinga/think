@@ -1,5 +1,6 @@
-import type { App } from "../app"
+import { type App, now } from "../app"
 import { LIMITS } from "../core/doc"
+import { DOUBLE_TAP } from "../input"
 import type { Renderer } from "../view/render"
 import { h } from "./dom"
 
@@ -25,8 +26,11 @@ const history = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && /^[zy]$/i.test
 export class Namer {
 	private node = -1
 	/** Where naming began, for Escape to go back to. */
-	private mark = { title: "", depth: 0 }
+	private mark = { title: "", pushes: 0 }
 	private cancelled = false
+	private opened = 0
+	/** A double tap on the node, its second tap landing on the name: open the node. */
+	onOpen = () => {}
 	private readonly el = h("input", {
 		class: "namer",
 		hidden: true,
@@ -53,11 +57,19 @@ export class Namer {
 			} else if (history(e) || (!this.el.value && !this.mark.title && passes(e))) this.el.blur() // on to the canvas's handler
 		})
 		this.el.addEventListener("blur", () => this.close())
+		// a tap on a selected node opened this: a second tap, now on the name, makes it a double tap
+		this.el.addEventListener("pointerdown", (e) => {
+			if (now() - this.opened > DOUBLE_TAP) return
+			e.preventDefault()
+			this.el.blur()
+			this.onOpen()
+		})
 	}
 
 	/** Starts naming node `i`, optionally replacing its title with the first typed `text`. */
 	open(i: number, text?: string) {
 		this.mark = this.app.markTitle(i)
+		this.opened = now()
 		this.cancelled = false
 		if (text !== undefined) this.app.setTitle(i, text)
 		this.node = this.r.naming = i

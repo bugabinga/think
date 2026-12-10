@@ -93,7 +93,7 @@ fitBtn.onclick = () => app.showAll(renderer.w, renderer.h)
 undoBtn.onclick = () => app.undo()
 redoBtn.onclick = () => app.redo()
 /* Enter or a double tap opens the selected node in the sheet; typing on an untitled one names it in place */
-input.onOpen = () => sheet.show()
+input.onOpen = namer.onOpen = () => sheet.show()
 /* a clicked button gives focus back: Enter and Space belong to the canvas again */
 addEventListener("click", (e) => {
 	const b = e.detail > 0 && (e.target as Element).closest?.("button")
@@ -156,6 +156,7 @@ function frame(t: number) {
 			if (++still > 45) {
 				app.awake = false
 				app.follow = -1
+				app.sim.unplant()
 				app.g.vx.fill(0)
 				app.g.vy.fill(0)
 				app.unsaved = true // the layout settled somewhere new

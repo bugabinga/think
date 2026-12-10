@@ -176,6 +176,12 @@ export class App {
 		this.dirty = true
 	}
 
+	/** Replaces the canvas with `doc`, as one undo step. */
+	open(doc: Doc) {
+		this.commit()
+		this.restore(doc)
+	}
+
 	/** Undo, redo or revert: back to a recorded state, which then settles where it likes. */
 	private restore(d: Doc) {
 		this.editKey = ""
@@ -282,6 +288,8 @@ export class App {
 	}
 
 	setColor(c: number) {
+		const g = this.g
+		if ([...this.selNodes].every((i) => g.color[i] === c && g.flags[i] & F.UserColor)) return
 		this.commit()
 		for (const i of this.selNodes) {
 			this.g.color[i] = c
@@ -291,6 +299,7 @@ export class App {
 	}
 
 	setType(t: Link) {
+		if ([...this.selLinks].every((e) => this.g.type[e] === t)) return
 		this.commit()
 		for (const e of this.selLinks) this.g.setType(e, t)
 		this.wake()
@@ -298,12 +307,14 @@ export class App {
 	}
 
 	flip() {
+		if (![...this.selLinks].some((e) => this.g.type[e] === Link.Depends)) return
 		this.commit()
 		for (const e of this.selLinks) if (this.g.type[e] === Link.Depends) this.g.flip(e)
 		this.emit()
 	}
 
 	setTitle(i: number, title: string) {
+		if (this.g.title[i] === title) return
 		this.commit(`title:${i}`)
 		this.g.title[i] = clip(title, LIMITS.title)
 		this.fit(i)
@@ -313,15 +324,15 @@ export class App {
 
 	/** Where a title edit of node `i` begins: for `cancelTitle`. */
 	markTitle(i: number) {
-		return { title: this.g.title[i], depth: this.history.depth }
+		return { title: this.g.title[i], pushes: this.history.pushes }
 	}
 
 	/** Takes a title edit back to its `mark`, with the undo step it recorded, if any: as if never typed. */
-	cancelTitle(i: number, mark: { title: string; depth: number }) {
+	cancelTitle(i: number, mark: { title: string; pushes: number }) {
+		if (this.history.pushes > mark.pushes) return this.revert() // the step it recorded holds the title
 		if (!this.g.alive(i) || this.g.title[i] === mark.title) return
-		this.g.title[i] = mark.title
+		this.g.title[i] = mark.title // the edit went into an earlier step (naming a node just placed)
 		this.fit(i)
-		if (this.history.depth > mark.depth) this.history.drop()
 		this.seal()
 		this.wake()
 		this.emit()

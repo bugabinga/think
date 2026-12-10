@@ -5,6 +5,7 @@ import (
 	"compress/flate"
 	"compress/gzip"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -205,5 +206,21 @@ func TestClientIP(t *testing.T) {
 	}
 	if (&limiter{}).client(req("10.0.0.1:5", "1.2.3.4")) != "10.0.0.1" {
 		t.Error("forwarded header trusted without configuration")
+	}
+}
+
+func TestHealthcheck(t *testing.T) {
+	ts := server(t, 1<<20, 10)
+	_, port, _ := net.SplitHostPort(ts.Listener.Addr().String())
+	for addr, want := range map[string]int{
+		"127.0.0.1:" + port: 0, // the configured host
+		":" + port:          0, // every interface: loopback
+		"0.0.0.0:" + port:   0,
+		"127.0.0.1:1":       1, // nothing there
+		"nonsense":          1,
+	} {
+		if got := healthcheck(addr); got != want {
+			t.Errorf("healthcheck(%q) = %d, want %d", addr, got, want)
+		}
 	}
 }

@@ -47,7 +47,28 @@ describe("app", () => {
 		const mark = a.markTitle(n)
 		a.setTitle(n, "Idea!")
 		a.cancelTitle(n, mark)
-		expect([a.g.title[n], a.history.depth]).toEqual(["Idea", mark.depth])
+		expect([a.g.title[n], a.history.canRedo]).toEqual(["Idea", false])
+	})
+	it("a rename typed back to where it began, then cancelled, leaves no step either", () => {
+		const a = app()
+		const n = a.addNode(0, 0)
+		a.setTitle(n, "Kept")
+		a.seal()
+		const depth = a.history.depth
+		const mark = a.markTitle(n)
+		a.setTitle(n, "Keptx")
+		a.setTitle(n, "Kept")
+		a.cancelTitle(n, mark)
+		expect([a.g.title[n], a.history.depth]).toEqual(["Kept", depth])
+	})
+	it("choosing what is chosen already records nothing", () => {
+		const a = app()
+		const n = a.addNode(0, 0)
+		a.setColor(2)
+		const depth = a.history.depth
+		a.setColor(2)
+		a.setTitle(n, "")
+		expect(a.history.depth).toBe(depth)
 	})
 	it("a title edit after another tab's document arrives is its own step", () => {
 		const a = app()

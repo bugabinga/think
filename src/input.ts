@@ -9,7 +9,8 @@ const LONG_PRESS = 430
 /** Drag starts once the pointer moved this far (px): mouse, touch. */
 const SLOP = [4, 9]
 /** A second tap within this many ms is a double tap. */
-const DOUBLE_TAP = 400
+/** Most ms between the taps of a double tap. */
+export const DOUBLE_TAP = 400
 const TRASH_R = 64
 
 /** Distance from a point to a segment. */
@@ -90,6 +91,8 @@ export class Input {
 	private trail: Trail = []
 	private bladeAt = { x: 0, y: 0 }
 	private cutting = false
+	private wheelAt = 0
+	private wheelZooms = false
 	trashShown = false
 
 	constructor(
@@ -264,7 +267,7 @@ export class Input {
 		if (this.press) clearTimeout(this.press.timer)
 		if (this.mode === "pan") this.r.canvas.style.cursor = this.space ? "grab" : ""
 		if (this.mode === "drag") this.endDrag(true)
-		else if (this.mode === "blade") this.endBlade()
+		else if (this.mode === "blade") this.endBlade(true)
 		this.press = null
 		this.mode = null
 	}
@@ -384,6 +387,13 @@ export class Input {
 			c ? c.push(s) : cells.set(k, [s])
 		}
 		const [x0, y0, x1, y1] = g.bounds(app.selNodes)
+		// neighbours of the set, wherever they are: one pass over the links
+		const linked = new Uint8Array(g.nodeEnd)
+		for (let e = 0; e < g.linkEnd; e++)
+			if (g.linkAlive[e]) {
+				if (app.selNodes.has(g.a[e])) linked[g.b[e]] = 1
+				if (app.selNodes.has(g.b[e])) linked[g.a[e]] = 1
+			}
 		let best = -1
 		let bd = th
 		for (let t = 0; t < g.nodeEnd; t++) {
@@ -395,15 +405,13 @@ export class Input {
 			const cx = Math.floor(g.x[t] / size)
 			const cy = Math.floor(g.y[t] / size)
 			let d = Infinity
-			let linked = false
 			for (let i = cx - r; i <= cx + r; i++)
 				for (let j = cy - r; j <= cy + r; j++)
 					for (const s of cells.get(key(i, j)) ?? []) {
 						d = Math.min(d, gap(g, s, t))
-						linked ||= g.linkBetween(s, t) >= 0
 					}
 			if (d >= reach) continue
-			if (!linked) g.flags[t] |= F.Held
+			if (!linked[t]) g.flags[t] |= F.Held
 			if (d < bd) {
 				bd = d
 				best = t
@@ -454,7 +462,7 @@ export class Input {
 		this.refreshDrag() // the bin under the pointer at release counts, even before a frame showed it
 		for (const s of app.selNodes) g.flags[s] &= ~F.Pinned
 		for (let t = 0; t < g.nodeEnd; t++) g.flags[t] &= ~F.Held
-		if (!cancel) app.sim.drop(app.selNodes)
+		if (!cancel) app.sim.plant(app.selNodes)
 		app.sim.yank = 0
 		app.dragging = false
 		this.mode = null
@@ -501,9 +509,11 @@ export class Input {
 		app.dirty = true
 	}
 
-	private endBlade() {
+	/** `cancel` (Escape): the links cut go back, as a cancelled drag's nodes do. */
+	private endBlade(cancel = false) {
 		this.mode = null
 		this.app.dragging = false
+		if (cancel && this.cutting) this.app.revert()
 	}
 
 	/** Mouse wheel zooms; trackpad: pinch (ctrl+wheel) zooms, two-finger scroll pans. */
@@ -512,8 +522,11 @@ export class Input {
 		const app = this.app
 		const v = app.view
 		const lines = ev.deltaMode === 1
-		const mouseWheel = lines || (ev.deltaX === 0 && Math.abs(ev.deltaY) >= 50)
-		if (ev.ctrlKey || mouseWheel) {
+		// one gesture, one meaning: its first event decides whether it zooms (a wheel) or pans (a trackpad)
+		const t = now()
+		if (t - this.wheelAt > 150) this.wheelZooms = lines || (ev.deltaX === 0 && Math.abs(ev.deltaY) >= 50)
+		this.wheelAt = t
+		if (ev.ctrlKey || this.wheelZooms) {
 			const d = ev.deltaY * (lines ? 33 : 1)
 			const w = this.r.toWorld(ev.clientX, ev.clientY)
 			v.z = clampZoom(v.z * Math.exp(-d * (ev.ctrlKey ? 0.012 : 0.0015)))

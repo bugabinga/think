@@ -9,14 +9,23 @@ export class History {
 	private past: Doc[] = []
 	private future: Doc[] = []
 	private nodes = 0
+	/** Steps ever recorded: tells whether an edit recorded one, however full the history is. */
+	pushes = 0
 
 	/** Records the state before a change. */
 	push(before: Doc) {
+		this.pushes++
 		this.nodes += before.nodes.length
 		this.past.push(before)
 		while (this.past.length > 1 && (this.past.length > DEPTH || this.nodes > NODES))
 			this.nodes -= (this.past.shift() as Doc).nodes.length
 		this.future.length = 0
+	}
+
+	/** Records a state before every other: the oldest undo step. */
+	base(doc: Doc) {
+		this.nodes += doc.nodes.length
+		this.past.unshift(doc)
 	}
 
 	undo(current: Doc): Doc | undefined {

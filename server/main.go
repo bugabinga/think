@@ -81,12 +81,15 @@ func main() {
 }
 
 func healthcheck(addr string) int {
-	_, port, err := net.SplitHostPort(addr)
+	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return 1
 	}
+	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
+		host = "127.0.0.1" // listening on every interface: loopback is one of them
+	}
 	c := http.Client{Timeout: 3 * time.Second}
-	res, err := c.Get("http://127.0.0.1:" + port + "/healthz")
+	res, err := c.Get("http://" + net.JoinHostPort(host, port) + "/healthz")
 	if err != nil {
 		return 1
 	}

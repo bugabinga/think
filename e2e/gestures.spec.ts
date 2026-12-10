@@ -191,6 +191,29 @@ test("a blade swipe across empty space cuts the links it crosses; undo restores 
 	expect((await state(page)).links).toEqual(s.links)
 })
 
+test("Escape during a blade swipe puts the cut links back", async ({ page }) => {
+	const hub = await star(page)
+	const p = await at(page, hub)
+	await page.mouse.move(p.x - 140, p.y - 40)
+	await page.mouse.down()
+	await page.mouse.move(p.x + 140, p.y - 40, { steps: 12 })
+	expect((await state(page)).links.length).toBeLessThan(3)
+	await page.keyboard.press("Escape")
+	await page.mouse.up()
+	expect((await state(page)).links).toHaveLength(3)
+	expect(await page.evaluate(() => window.think.app.history.canRedo)).toBe(false)
+})
+
+test("a double click on the selected node opens it", async ({ page }) => {
+	const [a] = await place(page, [[500, 300]])
+	await page.keyboard.type("Alpha")
+	await page.keyboard.press("Enter")
+	await page.waitForTimeout(600)
+	const p = await at(page, a)
+	await page.mouse.dblclick(p.x, p.y)
+	await expect(page.locator("#sheet")).toBeVisible()
+})
+
 test("an unlinked node dropped on the bin is deleted; linked nodes get no bin", async ({ page }) => {
 	const [a] = await place(page, [[500, 300]])
 	const p = await at(page, a)

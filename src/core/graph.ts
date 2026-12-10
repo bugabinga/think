@@ -16,7 +16,7 @@ export const F = {
 	Linked: 4,
 	/** Held by the pointer: physics moves it only through the drag. */
 	Pinned: 8,
-	/** Aimed at by a drag: physics leaves it where it is for now. */
+	/** Aimed at by a drag, or just dropped: physics leaves it where it is for now. */
 	Held: 16,
 } as const
 

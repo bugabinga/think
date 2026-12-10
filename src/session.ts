@@ -30,10 +30,18 @@ export function startSession(app: App) {
 
 	// other tabs of this canvas: each save is announced, and a tab with nothing unsaved follows it
 	const tabs = new BroadcastChannel("think")
+	let unkept = false
 	const save = async () => {
 		if (!writable || viewing || !(app.unsaved || app.viewMoved)) return
 		app.unsaved = app.viewMoved = false
 		if (await saveLocal(app.doc())) tabs.postMessage("saved")
+		else if (!unkept) {
+			unkept = true // said once: every later save fails the same way
+			toast(
+				"This browser is not keeping your canvas (private window or full storage). A share link keeps it.",
+				[["OK", () => {}]],
+			)
+		}
 	}
 	// a tab with unsaved content keeps it, and its next save wins; one whose view only moved follows
 	tabs.onmessage = async () => {
@@ -100,11 +108,15 @@ export function startSession(app: App) {
 		save()
 		if (!writable) return toast("Kept here, but it cannot be saved.")
 		if (!previous?.nodes.length) return
-		// your previous canvas is one undo away, for as long as this tab is open
-		app.history.clear()
-		app.history.push(previous)
+		// your previous canvas stays in reach for as long as this tab is open: past the oldest undo step,
+		// or at once from the toast, as a step of its own
+		app.history.base(previous)
 		app.emit(false)
-		toast("Kept. Undo brings back your previous canvas.", [["Undo", () => app.undo()]], 8000)
+		toast(
+			"Kept. Your previous canvas is the oldest undo step.",
+			[["Bring it back", () => app.open(previous)]],
+			8000,
+		)
 	}
 	$("keep").onclick = keep
 	$("back").onclick = () => {
@@ -135,15 +147,16 @@ export function startSession(app: App) {
 	return {
 		save,
 		async start() {
-			const stored = await own()
-			if (stored?.problem === "locked")
+			const run = ++latest
+			const stored = await loadLocal()
+			writable = stored.problem !== "locked" // whatever opens meanwhile: this is what the store allows
+			if (stored.problem === "locked")
 				toast("Your saved canvas could not be read. It is left untouched; changes here are not saved.", [
 					["OK", () => {}],
 				])
-			else if (stored?.problem === "unreadable")
+			else if (stored.problem === "unreadable")
 				toast("Your saved canvas could not be read. It was set aside; starting fresh.", [["OK", () => {}]])
-			else if (stored?.doc) show(stored.doc, false)
-			writable = stored?.problem !== "locked"
+			else if (stored.doc && run === latest) show(stored.doc, false)
 			await follow()
 			app.emit(false)
 		},

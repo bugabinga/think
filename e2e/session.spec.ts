@@ -61,10 +61,13 @@ test("the first change to a shared canvas says it is not saved, and offers to ke
 	await page.locator("#keep").click()
 	await expect(page.locator("#banner")).toBeHidden()
 	await expect.poll(() => stored(page)).toEqual(["SHARED", ""])
-	// keeping replaced your own canvas: undo brings it back, later as well
-	await page.waitForTimeout(500)
+	// keeping replaced your own canvas: it is the oldest undo step, under the edits made to the share
+	await page.keyboard.press("Control+z")
+	await expect.poll(() => stored(page)).toEqual(["SHARED"])
 	await page.keyboard.press("Control+z")
 	await expect.poll(() => stored(page)).toEqual(["mine"])
+	await page.keyboard.press("Control+Shift+z")
+	await expect.poll(() => stored(page)).toEqual(["SHARED"])
 })
 
 test("opening a share in a tab with undo history changes nothing, so warns of nothing", async ({

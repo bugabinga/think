@@ -12,8 +12,8 @@ const cell = (v: number) => Math.floor(v / CELL)
 const MAX_V = 4000
 /** Strain above 1 must last this long (s) before a link tears. */
 const TEAR_HOLD = 0.02
-/** Seconds a dropped node is held still. */
-const DROP_HOLD = 1
+/** Seconds a dropped node stays planted. */
+const PLANTED = 1
 /** A link must be stretched this much beyond its resting length (relative) for a yank to tear it. */
 const TAUT = 0.15
 /** Free (unlinked) nodes repel linked ones only within this range, so clusters don't drift away from them. */
@@ -35,6 +35,9 @@ export class Simulation {
 	cfg: Config
 	/** Pointer speed relative to tearing speed, set by whoever drags. */
 	yank = 0
+	/** Nodes just dropped, held still for a moment (see plant). */
+	private planted: number[] = []
+	private plantLeft = 0
 	/** Per link: how close it is to tearing (1 = tears), for links leaving the dragged set. */
 	strain = new Float32Array(0)
 	topo: Topology = { groups: [], cyclic: new Uint8Array(0) }
@@ -96,21 +99,22 @@ export class Simulation {
 		this.idle = 0
 	}
 
-	/** Nodes just dropped, held still a moment while what they pulled along catches up. */
-	private dropped: number[] = []
-	private dropLeft = 0
-
-	/** Holds dropped `nodes` where they are for a moment: a drop lands where it is dropped. */
-	drop(nodes: Iterable<number>) {
-		this.release()
-		this.dropped = [...nodes]
-		for (const i of this.dropped) this.g.flags[i] |= F.Held
-		this.dropLeft = DROP_HOLD
+	/**
+	 * Plants dropped `nodes` where they are for a moment, while what they pulled along catches up: a drop
+	 * lands where it is dropped.
+	 */
+	plant(nodes: Iterable<number>) {
+		this.unplant()
+		this.planted = [...nodes]
+		for (const i of this.planted) this.g.flags[i] |= F.Held
+		this.plantLeft = PLANTED
 	}
 
-	private release() {
-		for (const i of this.dropped) this.g.flags[i] &= ~F.Held
-		this.dropped = []
+	/** Lets planted nodes move again: their time is up, or the simulation went to sleep. */
+	unplant() {
+		for (const i of this.planted) this.g.flags[i] &= ~F.Held
+		this.planted = []
+		this.plantLeft = 0
 	}
 
 	private random() {
@@ -120,9 +124,9 @@ export class Simulation {
 
 	/** Advances by dt seconds; returns the fastest node speed (px/s), for sleeping. */
 	step(dt: number): number {
-		if (this.dropLeft > 0) {
-			this.dropLeft -= dt
-			if (this.dropLeft <= 0) this.release()
+		if (this.plantLeft > 0) {
+			this.plantLeft -= dt
+			if (this.plantLeft <= 0) this.unplant()
 		}
 		const g = this.g
 		const c = this.cfg
