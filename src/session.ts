@@ -1,11 +1,14 @@
 import type { App } from "./app"
 import type { Doc } from "./core/doc"
-import { isShareLink, readShareLink, shareLink } from "./share"
 import { loadLocal, saveLocal } from "./store"
 import { $ } from "./ui/dom"
 import { toast } from "./ui/toast"
 
 const EMPTY: Doc = { v: 1, nodes: [], links: [] }
+/** Whether the URL carries a shared canvas: inline (#c=) or stored by the server (#s=). */
+const isShareLink = (hash: string) => /^#[cs]=/.test(hash)
+/** Sharing needs compression: loaded only when a link is made or opened. */
+const sharing = () => import("./share")
 
 /**
  * Where the canvas comes from and goes to. Your own canvas lives in IndexedDB; a share link in the URL
@@ -43,7 +46,7 @@ export function startSession(app: App) {
 			if (viewing) await restore()
 			return
 		}
-		const doc = await readShareLink(location.hash)
+		const doc = await (await sharing()).readShareLink(location.hash)
 		if (run !== latest) return
 		if (!doc) {
 			clearHash()
@@ -66,7 +69,10 @@ export function startSession(app: App) {
 		clearHash()
 		restore()
 	}
-	$("share").onclick = () => copy(shareLink(app.doc()))
+	$("share").onclick = () => {
+		const doc = app.doc()
+		copy(sharing().then((m) => m.shareLink(doc)))
+	}
 
 	let saveTimer = 0
 	app.listen(() => {

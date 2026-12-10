@@ -98,12 +98,14 @@ function frame(t: number) {
 		acc += dt
 		let n = 0
 		let speed = 0
-		while (acc >= STEP && n < 8) {
+		// at most ~6 ms of physics per frame: a heavy canvas moves in slow motion rather than stalling
+		const budget = performance.now() + 6
+		while (acc >= STEP && (n === 0 || performance.now() < budget)) {
 			speed = app.sim.step(STEP)
 			acc -= STEP
 			n++
 		}
-		if (n >= 8) acc = 0
+		if (acc >= STEP) acc = 0
 		if (app.dragging) {
 			input.refreshDrag()
 			app.sim.stir()

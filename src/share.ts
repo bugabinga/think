@@ -60,9 +60,6 @@ export async function shareLink(doc: Doc): Promise<string> {
 	return base + STORED + (await res.text())
 }
 
-/** Whether the URL carries a shared canvas. */
-export const isShareLink = (hash: string) => hash.startsWith(INLINE) || hash.startsWith(STORED)
-
 /** Reads the shared canvas from a URL hash; null if it is missing, broken or gone. */
 export async function readShareLink(hash: string): Promise<Doc | null> {
 	try {
