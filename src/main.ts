@@ -60,15 +60,15 @@ addEventListener("pointerdown", (e) => e.target === renderer.canvas && closeCard
 addEventListener("keydown", (e) => e.key === "Escape" && closeCards(e), { capture: true })
 
 /* keep the node being edited clear of the sheet: pan it to the middle of the free side, and back after */
-let restore: { x: number; y: number; ax: number; ay: number } | null = null
+let panBack: { x: number; y: number; ax: number; ay: number } | null = null
 sheet.onClose = () => {
 	const v = app.view
-	if (restore && v.x === restore.ax && v.y === restore.ay) {
-		v.x = restore.x
-		v.y = restore.y
+	if (panBack && v.x === panBack.ax && v.y === panBack.ay) {
+		v.x = panBack.x
+		v.y = panBack.y
 		app.moved()
 	}
-	restore = null
+	panBack = null
 }
 sheet.onShow = (i, s) => {
 	const { g, view } = app
@@ -87,7 +87,7 @@ sheet.onShow = (i, s) => {
 	const before = { x: view.x, y: view.y }
 	if (x + rx > right) view.x = g.x[i] - (right / 2 - w / 2) / view.z
 	if (y + ry > bottom || y - ry < top) view.y = g.y[i] - ((top + bottom) / 2 - h / 2) / view.z
-	restore = { x: restore?.x ?? before.x, y: restore?.y ?? before.y, ax: view.x, ay: view.y }
+	panBack = { x: panBack?.x ?? before.x, y: panBack?.y ?? before.y, ax: view.x, ay: view.y }
 	app.moved()
 }
 fitBtn.onclick = () => app.showAll(renderer.w, renderer.h)

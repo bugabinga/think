@@ -83,7 +83,7 @@ export function startSession(app: App) {
 		if (got) show(got.doc ?? EMPTY, false)
 	}
 
-	async function follow() {
+	async function followHash() {
 		if (!isShareLink(location.hash)) {
 			if (viewing) await home()
 			return
@@ -144,7 +144,7 @@ export function startSession(app: App) {
 	setInterval(() => app.viewMoved && !app.dragging && save(), 1500)
 	addEventListener("pagehide", save)
 	document.addEventListener("visibilitychange", () => document.hidden && save())
-	addEventListener("hashchange", follow)
+	addEventListener("hashchange", followHash)
 
 	return {
 		save,
@@ -159,7 +159,7 @@ export function startSession(app: App) {
 			else if (stored.problem === "unreadable")
 				toast("Your saved canvas could not be read. It was set aside; starting fresh.", [["OK", () => {}]])
 			else if (stored.doc && run === latest) show(stored.doc, false)
-			await follow()
+			await followHash()
 			app.emit(false)
 		},
 	}
