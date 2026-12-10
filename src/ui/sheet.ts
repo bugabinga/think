@@ -1,4 +1,5 @@
 import type { App } from "../app"
+import { LIMITS } from "../core/doc"
 import { drawIcon, type IconSource, SOURCES } from "../icons"
 import { h, svg } from "./dom"
 import { CLOSE, SMILE } from "./icons"
@@ -86,10 +87,11 @@ export class Sheet {
 			class: "title",
 			value: g.title[i],
 			placeholder: "Title",
-			maxlength: 200,
+			maxlength: LIMITS.title,
 			"aria-label": "Title",
 			spellcheck: "false",
 			oninput: (e) => app.setTitle(i, (e.target as HTMLInputElement).value),
+			onblur: () => app.seal(),
 			onkeydown: (e) => {
 				if ((e as KeyboardEvent).key === "Enter") (e.target as HTMLInputElement).blur()
 			},
@@ -197,10 +199,12 @@ export class Sheet {
 			const ta = h("textarea", {
 				class: "note",
 				placeholder: "Notes, in markdown",
+				maxlength: LIMITS.note,
 				"aria-label": "Notes",
 				spellcheck: "true",
 				oninput: (e) => app.setNote(i, (e.target as HTMLTextAreaElement).value),
 				onblur: () => {
+					app.seal()
 					this.editing = false
 					this.note(body)
 				},
@@ -223,7 +227,10 @@ export class Sheet {
 		}
 		view.addEventListener("click", edit)
 		view.addEventListener("keydown", (e) => {
-			if (e.key === "Enter") edit(e)
+			if (e.key !== "Enter") return
+			e.preventDefault()
+			e.stopPropagation() // the global Enter would refocus the title and close the editor again
+			edit(e)
 		})
 		if (!text) view.textContent = "Add notes…"
 		else

@@ -124,13 +124,23 @@ export class Graph {
 		return i
 	}
 
-	removeNode(i: number) {
-		if (!this.alive(i)) return
-		for (let e = 0; e < this.linkEnd; e++)
-			if (this.linkAlive[e] && (this.a[e] === i || this.b[e] === i)) this.removeLink(e)
-		this.flags[i] = 0
-		this.title[i] = this.icon[i] = this.note[i] = ""
-		this.freeNodes.push(i)
+	/** Removes nodes and their links, in one pass over the links. */
+	removeNodes(nodes: Iterable<number>) {
+		const gone = new Set<number>()
+		let linked = false
+		for (const i of nodes)
+			if (this.alive(i)) {
+				gone.add(i)
+				linked ||= this.degree[i] > 0
+			}
+		if (linked)
+			for (let e = 0; e < this.linkEnd; e++)
+				if (this.linkAlive[e] && (gone.has(this.a[e]) || gone.has(this.b[e]))) this.removeLink(e)
+		for (const i of gone) {
+			this.flags[i] = 0
+			this.title[i] = this.icon[i] = this.note[i] = ""
+			this.freeNodes.push(i)
+		}
 	}
 
 	linkBetween(a: number, b: number): number {

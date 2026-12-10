@@ -1,7 +1,9 @@
 import { type IconSource, rank } from "./index"
 
 type Node = [string, Record<string, string | number>]
-let icons: Map<string, Path2D> | undefined
+/** Icon elements by kebab-case name; each becomes a Path2D the first time it is drawn. */
+let icons: Map<string, Node[]> | undefined
+const paths = new Map<string, Path2D>()
 let loading: Promise<void> | undefined
 
 const kebab = (s: string) =>
@@ -47,8 +49,7 @@ export const lucide: IconSource = {
 	load() {
 		loading ??= import("lucide").then((m) => {
 			icons = new Map()
-			for (const [name, nodes] of Object.entries(m.icons))
-				icons.set(kebab(name), toPath(nodes as unknown as Node[]))
+			for (const [name, nodes] of Object.entries(m.icons)) icons.set(kebab(name), nodes as unknown as Node[])
 		})
 		return loading
 	},
@@ -61,8 +62,13 @@ export const lucide: IconSource = {
 	},
 	draw(ctx, name, x, y, size, color) {
 		if (!icons) return false
-		const p = icons.get(name)
-		if (!p) return true
+		let p = paths.get(name)
+		if (!p) {
+			const nodes = icons.get(name)
+			if (!nodes) return true
+			p = toPath(nodes)
+			paths.set(name, p)
+		}
 		const k = size / 24
 		ctx.save()
 		ctx.translate(x - 12 * k, y - 12 * k)

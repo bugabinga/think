@@ -1,6 +1,6 @@
 # The binary is built by `mise run image`, which keeps every tool version in mise.toml.
 FROM gcr.io/distroless/static-debian12:nonroot
-COPY --chown=nonroot:nonroot build/data /data
+COPY --chown=nonroot:nonroot build/image/data /data
 COPY build/linux/think /think
 ENV THINK_ADDR=:8080 THINK_DATA=/data
 VOLUME /data

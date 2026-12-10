@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"compress/flate"
 	"compress/gzip"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -13,15 +15,32 @@ import (
 )
 
 func server(t *testing.T, max int64, limit int) *httptest.Server {
+	return serverWith(t, max, 1<<20, limit, "")
+}
+
+func serverWith(t *testing.T, max, quota int64, limit int, header string) *httptest.Server {
 	t.Helper()
 	web := fstest.MapFS{
 		"index.html":     {Data: []byte("<!doctype html><title>think</title>" + strings.Repeat(" ", 600))},
 		"assets/app.js":  {Data: []byte("console.log(1)" + strings.Repeat(";", 1000))},
 		"assets/a.woff2": {Data: []byte("font")},
 	}
-	ts := httptest.NewServer(newHandler(web, &store{dir: t.TempDir(), max: max}, newLimiter(limit, time.Minute)))
+	s, err := openStore(t.TempDir(), max, quota)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(newHandler(web, s, newLimiter(limit, time.Minute, header)))
 	t.Cleanup(ts.Close)
 	return ts
+}
+
+// snap is a valid snapshot: raw-deflated canvas JSON, made distinct by tag.
+func snap(tag string) io.Reader {
+	var b bytes.Buffer
+	w, _ := flate.NewWriter(&b, flate.BestCompression)
+	io.WriteString(w, `{"v":1,"nodes":[],"links":[],"tag":"`+tag+`"}`)
+	w.Close()
+	return &b
 }
 
 func do(t *testing.T, method, url string, body io.Reader, hdr ...string) (*http.Response, []byte) {
@@ -42,16 +61,16 @@ func do(t *testing.T, method, url string, body io.Reader, hdr ...string) (*http.
 
 func TestShareRoundTrip(t *testing.T) {
 	ts := server(t, 1024, 100)
-	res, id := do(t, "POST", ts.URL+"/api/shares", strings.NewReader("snapshot"))
+	res, id := do(t, "POST", ts.URL+"/api/shares", snap("a"))
 	if res.StatusCode != http.StatusCreated || len(id) != 16 {
 		t.Fatalf("create: %d %q", res.StatusCode, id)
 	}
-	_, again := do(t, "POST", ts.URL+"/api/shares", strings.NewReader("snapshot"))
+	_, again := do(t, "POST", ts.URL+"/api/shares", snap("a"))
 	if string(again) != string(id) {
 		t.Fatalf("same snapshot, different id: %q %q", id, again)
 	}
 	res, b := do(t, "GET", ts.URL+"/api/shares/"+string(id), nil)
-	if res.StatusCode != 200 || string(b) != "snapshot" {
+	if want, _ := io.ReadAll(snap("a")); res.StatusCode != 200 || !bytes.Equal(b, want) {
 		t.Fatalf("get: %d %q", res.StatusCode, b)
 	}
 	if !strings.Contains(res.Header.Get("Cache-Control"), "immutable") {
@@ -60,13 +79,19 @@ func TestShareRoundTrip(t *testing.T) {
 }
 
 func TestShareRejects(t *testing.T) {
-	ts := server(t, 8, 100)
+	ts := server(t, 64, 100)
+	notJSON, _ := io.ReadAll(snap(`"]`))
 	for _, c := range []struct {
-		body string
+		body io.Reader
 		code int
-	}{{"", 400}, {"123456789", 413}} {
-		if res, _ := do(t, "POST", ts.URL+"/api/shares", strings.NewReader(c.body)); res.StatusCode != c.code {
-			t.Errorf("body %q: got %d, want %d", c.body, res.StatusCode, c.code)
+	}{
+		{strings.NewReader(""), 400},
+		{strings.NewReader("plain text, not deflate"), 400},
+		{bytes.NewReader(notJSON), 400},
+		{snap(strings.Repeat("x", 4096) + "\u0000" + strings.Repeat("yz", 2000)), 413},
+	} {
+		if res, msg := do(t, "POST", ts.URL+"/api/shares", c.body); res.StatusCode != c.code {
+			t.Errorf("got %d %q, want %d", res.StatusCode, msg, c.code)
 		}
 	}
 	for _, id := range []string{"nope", "..%2F..%2Fetc%2Fpasswd", "AAAAAAAAAAAAAAAA"} {
@@ -80,7 +105,7 @@ func TestShareRateLimit(t *testing.T) {
 	ts := server(t, 1024, 2)
 	codes := []int{}
 	for i := range 3 {
-		res, _ := do(t, "POST", ts.URL+"/api/shares", strings.NewReader(strings.Repeat("x", i+1)))
+		res, _ := do(t, "POST", ts.URL+"/api/shares", snap(strconv.Itoa(i)))
 		codes = append(codes, res.StatusCode)
 	}
 	if codes[0] != 201 || codes[1] != 201 || codes[2] != 429 {
@@ -116,10 +141,48 @@ func TestStatic(t *testing.T) {
 	if res, _ := do(t, "GET", ts.URL+"/assets/missing.js", nil); res.StatusCode != 404 {
 		t.Fatalf("missing asset: %d", res.StatusCode)
 	}
-	if res, b := do(t, "GET", ts.URL+"/some/route", nil); res.StatusCode != 200 || !bytes.Contains(b, []byte("think")) {
-		t.Fatalf("app route: %d", res.StatusCode)
+	if res, _ := do(t, "GET", ts.URL+"/some/route", nil); res.StatusCode != 404 {
+		t.Fatalf("unknown path: %d", res.StatusCode)
 	}
 	if res, _ := do(t, "GET", ts.URL+"/healthz", nil); res.StatusCode != 200 {
 		t.Fatal("healthz")
+	}
+}
+
+func TestShareQuota(t *testing.T) {
+	one, _ := io.ReadAll(snap("0"))
+	ts := serverWith(t, 1024, int64(len(one))*2, 100, "")
+	codes := []int{}
+	for i := range 3 {
+		res, _ := do(t, "POST", ts.URL+"/api/shares", snap(strconv.Itoa(i)))
+		codes = append(codes, res.StatusCode)
+	}
+	if codes[0] != 201 || codes[1] != 201 || codes[2] != http.StatusInsufficientStorage {
+		t.Fatalf("codes %v", codes)
+	}
+}
+
+func TestClientIP(t *testing.T) {
+	l := newLimiter(1, time.Minute, "X-Forwarded-For")
+	req := func(remote, fwd string) *http.Request {
+		r := httptest.NewRequest("POST", "/", nil)
+		r.RemoteAddr = remote
+		if fwd != "" {
+			r.Header.Set("X-Forwarded-For", fwd)
+		}
+		return r
+	}
+	for _, c := range []struct{ remote, fwd, want string }{
+		{"10.0.0.1:5", "", "10.0.0.1"},
+		{"10.0.0.1:5", "6.6.6.6, 1.2.3.4", "1.2.3.4"},
+		{"[2001:db8::1]:5", "", "2001:db8::/64"},
+		{"10.0.0.1:5", "2001:db8:0:0:ffff::9", "2001:db8::/64"},
+	} {
+		if got := l.client(req(c.remote, c.fwd)); got != c.want {
+			t.Errorf("%s %q: got %s, want %s", c.remote, c.fwd, got, c.want)
+		}
+	}
+	if (&limiter{}).client(req("10.0.0.1:5", "1.2.3.4")) != "10.0.0.1" {
+		t.Error("forwarded header trusted without configuration")
 	}
 }

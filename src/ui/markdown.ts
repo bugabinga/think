@@ -24,7 +24,7 @@ export function markdown(md: string): Promise<string> {
 				node.setAttribute("rel", "noopener noreferrer nofollow")
 			}
 		})
-		return (src: string) => purify.sanitize(marked.parse(src, { async: false }))
+		return (src: string) => purify.sanitize(marked.parse(src, { async: false }), { FORBID_TAGS: ["img"] }) // no remote images: no tracking
 	})
 	return lib.then((render) => render(md))
 }

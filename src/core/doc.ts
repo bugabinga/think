@@ -13,6 +13,9 @@ export interface Doc {
 /** id, x, y, colour, flags (user colour / linked), title, icon, note. Trailing empty strings are omitted. */
 export type NodeRec = [number, number, number, number, number, string?, string?, string?]
 /** source, target, type */
+/** Zoom range of the view. */
+export const clampZoom = (z: number) => Math.min(4, Math.max(0.08, z))
+
 export type LinkRec = [number, number, Link]
 export interface View {
 	x: number
@@ -51,7 +54,9 @@ export function toDoc(g: Graph, view?: View): Doc {
 /** Replaces the graph's contents with the document's. Node ids are kept, so undo preserves identity. */
 export function load(g: Graph, doc: Doc) {
 	g.clear()
-	for (const [id, x, y, color, flags, title, icon, note] of doc.nodes) {
+	// ascending ids: every slot is new or a gap left behind, so placing a node is O(1)
+	const nodes = doc.nodes.toSorted((p, q) => p[0] - q[0])
+	for (const [id, x, y, color, flags, title, icon, note] of nodes) {
 		g.addNode(x, y, id)
 		g.color[id] = color
 		g.flags[id] |= flags & KEPT_FLAGS
@@ -100,5 +105,11 @@ export function parseDoc(input: unknown): Doc | null {
 		)
 			return null
 	}
-	return d as unknown as Doc
+	// rebuild rather than pass through: unknown keys must not ride along into storage
+	const doc: Doc = { v: 1, nodes: d.nodes as NodeRec[], links: d.links as LinkRec[] }
+	if (d.view) {
+		const { x, y, z } = d.view as View
+		doc.view = { x, y, z: clampZoom(z) }
+	}
+	return doc
 }

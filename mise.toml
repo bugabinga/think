@@ -60,7 +60,7 @@ depends = ["build-web"]
 env = { CGO_ENABLED = "0", GOOS = "linux" }
 run = [
   "cd server && go build -trimpath -ldflags='-s -w' -o ../build/linux/think .",
-  "mkdir -p build/data",
+  "rm -rf build/image && mkdir -p build/image/data", # an empty volume: never local shares
   "${CONTAINER:-docker} build --tag think:latest .",
 ]
 

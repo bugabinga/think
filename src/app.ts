@@ -1,5 +1,5 @@
 import { type Config, config } from "./core/config"
-import { type Doc, load, toDoc, type View } from "./core/doc"
+import { type Doc, LIMITS, load, toDoc, type View } from "./core/doc"
 import { F, Graph, Link, NODE_SIZE } from "./core/graph"
 import { History } from "./core/history"
 import { Simulation } from "./core/physics"
@@ -55,19 +55,23 @@ export class App {
 		this.cfg = config(cfg)
 		this.sim = new Simulation(this.g, this.cfg)
 		this.sim.onTear = (e) => {
-			const { g } = this
-			this.fx.push({
-				k: "tear",
-				ax: g.x[g.a[e]],
-				ay: g.y[g.a[e]],
-				bx: g.x[g.b[e]],
-				by: g.y[g.b[e]],
-				t0: now(),
-				d: 420,
-			})
+			this.tearFx(e)
 			this.selLinks.delete(e)
 			this.emit()
 		}
+	}
+
+	private tearFx(e: number) {
+		const { g } = this
+		this.fx.push({
+			k: "tear",
+			ax: g.x[g.a[e]],
+			ay: g.y[g.a[e]],
+			bx: g.x[g.b[e]],
+			by: g.y[g.b[e]],
+			t0: now(),
+			d: 420,
+		})
 	}
 
 	/** Listeners run after every change: of content, selection or view. */
@@ -94,6 +98,11 @@ export class App {
 	 * Records the current state for undo, before a change. Calls with the same `coalesce` key in a row
 	 * record once, so typing a title is one undo step.
 	 */
+	/** Ends a coalescing edit: the next change is its own undo step. */
+	seal() {
+		this.editKey = ""
+	}
+
 	commit(coalesce = "") {
 		if (coalesce && coalesce === this.editKey) return
 		this.editKey = coalesce
@@ -167,17 +176,8 @@ export class App {
 
 	/** Cuts a link (blade). The caller commits once per gesture. */
 	cut(e: number) {
-		const g = this.g
-		this.fx.push({
-			k: "tear",
-			ax: g.x[g.a[e]],
-			ay: g.y[g.a[e]],
-			bx: g.x[g.b[e]],
-			by: g.y[g.b[e]],
-			t0: now(),
-			d: 420,
-		})
-		g.removeLink(e)
+		this.tearFx(e)
+		this.g.removeLink(e)
 		this.selLinks.delete(e)
 		this.wake()
 		this.emit()
@@ -190,7 +190,7 @@ export class App {
 		for (const i of this.selNodes)
 			this.fx.push({ k: "poof", x: g.x[i], y: g.y[i], c: g.color[i], t0: now(), d: 380 })
 		for (const e of this.selLinks) g.removeLink(e)
-		for (const i of this.selNodes) g.removeNode(i)
+		g.removeNodes(this.selNodes)
 		this.selNodes.clear()
 		this.selLinks.clear()
 		this.wake()
@@ -221,7 +221,7 @@ export class App {
 
 	setTitle(i: number, title: string) {
 		this.commit(`title:${i}`)
-		this.g.title[i] = title
+		this.g.title[i] = title.slice(0, LIMITS.title)
 		this.fit(i)
 		this.wake()
 		this.emit()
@@ -229,7 +229,7 @@ export class App {
 
 	setIcon(i: number, icon: string) {
 		this.commit()
-		this.g.icon[i] = icon
+		this.g.icon[i] = icon.length <= LIMITS.icon ? icon : ""
 		this.fit(i)
 		this.wake()
 		this.emit()
@@ -237,11 +237,12 @@ export class App {
 
 	setNote(i: number, note: string) {
 		this.commit(`note:${i}`)
-		this.g.note[i] = note
+		this.g.note[i] = note.slice(0, LIMITS.note)
 		this.emit()
 	}
 
 	select(nodes: Iterable<number>, links: Iterable<number> = []) {
+		this.seal()
 		this.selNodes.clear()
 		this.selLinks.clear()
 		for (const i of nodes) this.selNodes.add(i)

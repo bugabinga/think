@@ -1,5 +1,5 @@
 import { type App, now } from "../app"
-import { F, Link } from "../core/graph"
+import { F, Link, NODE_SIZE } from "../core/graph"
 import { drawIcon } from "../icons"
 import { drawClouds } from "./clouds"
 import { inkOn, mix, type Palette, rgb } from "./theme"
@@ -8,6 +8,11 @@ export const FONT = '500 14px "Space Grotesk Variable", system-ui, sans-serif'
 const ICON = 22
 const PAD = 16
 const MAX_HALF = 150
+/** Pop-in duration of a new node, ms. */
+const BORN = 380
+const graphemes = new Intl.Segmenter()
+
+type Label = { title: string; max: number; text: string; width: number }
 
 const outBack = (p: number) => {
 	const q = p - 1
@@ -27,8 +32,12 @@ export function measure(title: string, icon: string): number {
 /** Draws the app's state onto a canvas: dot grid, group clouds, links, nodes, effects. */
 export class Renderer {
 	private ctx: CanvasRenderingContext2D
-	private sprites = new Map<string, HTMLCanvasElement>()
-	private fitted = new Map<string, string>()
+	/** Per colour, from the palette: body gradient (local to a node's centre) and the ink on it. */
+	private bodies: CanvasGradient[] = []
+	private inks: string[] = []
+	private labels: Label[] = []
+	/** The world transform of the current frame, restored after each node. */
+	private world: [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0]
 	w = 1
 	h = 1
 	dpr = 1
@@ -41,11 +50,21 @@ export class Renderer {
 		public pal: Palette,
 	) {
 		this.ctx = canvas.getContext("2d") as CanvasRenderingContext2D
+		this.setPalette(pal)
 	}
 
 	setPalette(p: Palette) {
 		this.pal = p
-		this.sprites.clear()
+		const hh = NODE_SIZE / 2
+		this.bodies = p.colors.map((c) => {
+			const base = rgb(c)
+			const grad = this.ctx.createLinearGradient(-hh * 0.6, -hh, hh * 0.6, hh)
+			grad.addColorStop(0, mix(base, [255, 255, 255], 0.09))
+			grad.addColorStop(0.5, c)
+			grad.addColorStop(1, mix(base, [0, 0, 0], 0.14))
+			return grad
+		})
+		this.inks = p.colors.map((c) => inkOn(c, p.ink, p.inkOnLight))
 		this.app.dirty = true
 	}
 
@@ -64,55 +83,29 @@ export class Renderer {
 		return { x: (sx - this.w / 2) / v.z + v.x, y: (sy - this.h / 2) / v.z + v.y }
 	}
 
-	/** A node body: flat shape with one gentle light gradient; cached per colour, shape, size bucket, theme. */
-	private sprite(color: number, hw: number, hh: number, scale: number) {
-		let bucket = 32
-		const need = hh * 4 * scale
-		while (bucket < need && bucket < 1024) bucket *= 2
-		const key = `${color}|${hw}|${hh}|${bucket}`
-		let c = this.sprites.get(key)
-		if (c) return c
-		const k = bucket / (hh * 4) // sprite px per world px; the shape is drawn at 2× its size for margin
-		c = document.createElement("canvas")
-		c.width = Math.ceil((hw * 2 + hh * 2) * k)
-		c.height = bucket
-		const g = c.getContext("2d") as CanvasRenderingContext2D
-		g.scale(k, k)
-		const cx = hw + hh
-		const cy = hh * 2
-		const base = rgb(this.pal.colors[color] ?? this.pal.colors[0])
-		if (!this.pal.dark) {
-			// light theme only: a barely-there contact shadow so shapes sit on the ground
-			g.shadowColor = "rgba(0,0,0,.10)"
-			g.shadowBlur = hh * 0.25 * k
-			g.shadowOffsetY = hh * 0.1 * k
+	/** The title shortened with an ellipsis to fit `max`; cached per node until title or width change. */
+	private label(i: number, max: number) {
+		const title = this.app.g.title[i]
+		let l = this.labels[i]
+		if (l && l.title === title && l.max === max) return l
+		const { ctx } = this
+		ctx.font = FONT
+		let text = title
+		if (ctx.measureText(text).width > max) {
+			// longest prefix of whole graphemes that fits with the ellipsis: binary search
+			const parts = Array.from(graphemes.segment(title), (p) => p.segment)
+			let lo = 1
+			let hi = parts.length - 1
+			while (lo < hi) {
+				const mid = (lo + hi + 1) >> 1
+				if (ctx.measureText(`${parts.slice(0, mid).join("").trimEnd()}…`).width <= max) lo = mid
+				else hi = mid - 1
+			}
+			text = `${parts.slice(0, lo).join("").trimEnd()}…`
 		}
-		const grad = g.createLinearGradient(cx - hw * 0.7, cy - hh * 0.7, cx + hw * 0.7, cy + hh * 0.7)
-		grad.addColorStop(0, mix(base, [255, 255, 255], 0.09))
-		grad.addColorStop(0.5, mix(base, [0, 0, 0], 0))
-		grad.addColorStop(1, mix(base, [0, 0, 0], 0.14))
-		g.fillStyle = grad
-		g.beginPath()
-		g.roundRect(cx - hw, cy - hh, hw * 2, hh * 2, hh)
-		g.fill()
-		this.sprites.set(key, c)
-		if (this.sprites.size > 512) this.sprites.delete(this.sprites.keys().next().value as string)
-		return c
-	}
-
-	/** The title, shortened with an ellipsis to fit the node. */
-	private fit(title: string, max: number) {
-		const key = `${max}|${title}`
-		let s = this.fitted.get(key)
-		if (s !== undefined) return s
-		s = title
-		if (this.ctx.measureText(s).width > max) {
-			while (s.length > 1 && this.ctx.measureText(`${s}…`).width > max) s = s.slice(0, -1)
-			s = `${s.trimEnd()}…`
-		}
-		if (this.fitted.size > 4096) this.fitted.clear()
-		this.fitted.set(key, s)
-		return s
+		l = { title, max, text, width: ctx.measureText(text).width }
+		this.labels[i] = l
+		return l
 	}
 
 	private ring(x: number, y: number, hw: number, hh: number, pad: number, color: string, width: number) {
@@ -129,45 +122,47 @@ export class Renderer {
 		const g = app.g
 		let s = 1
 		const born = app.born.get(i)
-		if (born !== undefined) {
-			const age = (t - born) / 380
-			if (age >= 1) app.born.delete(i)
-			else s = outBack(Math.max(0, age))
-		}
+		if (born !== undefined) s = outBack(Math.max(0, Math.min(1, (t - born) / BORN)))
 		if (lifted) s *= app.trashHot ? 0.62 : 1.06
 		if (s <= 0) return
 		const x = g.x[i]
 		const y = g.y[i]
-		const hw = g.hw[i] * s
-		const hh = g.hh[i] * s
-		const sp = this.sprite(g.color[i], g.hw[i], g.hh[i], z * this.dpr * s)
-		const k = (hh * 4) / sp.height
-		ctx.drawImage(sp, x - (g.hw[i] + g.hh[i]) * s, y - hh * 2, sp.width * k, hh * 4)
+		const hw0 = g.hw[i]
+		const hh0 = g.hh[i]
+		const hw = hw0 * s
+		const hh = hh0 * s
+		const c = g.color[i] < this.bodies.length ? g.color[i] : 0
+		const [a, , , d, e, f] = this.world
+		ctx.setTransform(a * s, 0, 0, d * s, e + a * x, f + d * y) // node-local, scaled by the pop-in
+		if (!pal.dark) {
+			// light theme only: a barely-there contact shadow so shapes sit on the ground
+			ctx.fillStyle = "rgba(0,0,0,.07)"
+			ctx.beginPath()
+			ctx.roundRect(-hw0, -hh0 + 2.5, hw0 * 2, hh0 * 2, hh0)
+			ctx.fill()
+		}
+		ctx.fillStyle = this.bodies[c]
+		ctx.beginPath()
+		ctx.roundRect(-hw0, -hh0, hw0 * 2, hh0 * 2, hh0)
+		ctx.fill()
 		// content, unless too small to read
 		const title = g.title[i]
 		const icon = g.icon[i]
 		if ((title || icon) && z * s > 0.3) {
-			const fill = pal.colors[g.color[i]] ?? pal.colors[0]
-			const ink = inkOn(fill, pal.ink, pal.inkOnLight)
-			ctx.save()
-			ctx.translate(x, y)
-			ctx.scale(s, s)
-			ctx.fillStyle = ink
+			const ink = this.inks[c]
 			if (title) {
-				ctx.font = FONT
 				const iw = icon ? ICON + 6 : 0
-				const text = this.fit(title, g.hw[i] * 2 - PAD * 2 - iw)
-				const tw = ctx.measureText(text).width
-				const left = -(tw + iw) / 2
+				const l = this.label(i, hw0 * 2 - PAD * 2 - iw)
+				const left = -(l.width + iw) / 2
 				if (icon) drawIcon(ctx, icon, left + ICON / 2, 0, ICON, ink)
 				ctx.font = FONT
 				ctx.fillStyle = ink
 				ctx.textAlign = "left"
 				ctx.textBaseline = "middle"
-				ctx.fillText(text, left + iw, 1)
+				ctx.fillText(l.text, left + iw, 1)
 			} else drawIcon(ctx, icon, 0, 0, ICON + 4, ink)
-			ctx.restore()
 		}
+		ctx.setTransform(...this.world)
 		if (app.selNodes.has(i)) this.ring(x, y, hw, hh, 6 * px, pal.accent, 2.5 * px)
 		if (i === app.candidate) {
 			ctx.globalAlpha = 0.55 + 0.45 * Math.sin(t / 90)
@@ -276,6 +271,7 @@ export class Renderer {
 		const ox = W / 2 - app.view.x * z
 		const oy = H / 2 - app.view.y * z
 		let animating = false
+		for (const [i, b] of app.born) if (t - b >= BORN || !g.alive(i)) app.born.delete(i)
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 		ctx.clearRect(0, 0, W, H)
 
@@ -293,7 +289,8 @@ export class Renderer {
 		const topo = app.sim.sync()
 		if (topo.groups.length && app.cfg.cloud > 0) drawClouds(ctx, app, pal, topo.groups, W, H, dpr, ox, oy)
 
-		ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * ox, dpr * oy)
+		this.world = [dpr * z, 0, 0, dpr * z, dpr * ox, dpr * oy]
+		ctx.setTransform(...this.world)
 		const px = 1 / z
 		const margin = 160
 		const L = -ox / z - margin

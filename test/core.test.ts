@@ -14,7 +14,7 @@ describe("graph", () => {
 		expect(g.addLink(b, a)).toBe(-1)
 		expect(g.addLink(a, a)).toBe(-1)
 		expect(g.degree[a]).toBe(1)
-		g.removeNode(b)
+		g.removeNodes([b])
 		expect(g.linkCount).toBe(0)
 		expect(g.degree[a]).toBe(0)
 		expect(g.addNode(5, 5)).toBe(b)

@@ -91,11 +91,66 @@ test("a share link opens the canvas without touching your own, until you keep it
 	await page.mouse.click(1000, 650)
 	expect((await state(page)).nodes).toHaveLength(3)
 	await page.goto(url)
-	await expect(page.locator("#toast")).toContainText("Viewing a shared canvas")
+	await expect(page.locator("#banner")).toBeVisible()
 	expect((await state(page)).nodes).toHaveLength(2)
 	await page.getByRole("button", { name: "Back to mine" }).click()
 	await expect.poll(async () => (await state(page)).nodes.length).toBe(3)
 	expect(page.url()).not.toContain("#")
+	await expect(page.locator("#banner")).toBeHidden()
+	// browser back to the link and forward out again: the own canvas returns either way
+	await page.goto(url)
+	await expect(page.locator("#banner")).toBeVisible()
+	await page.goBack()
+	await expect.poll(async () => (await state(page)).nodes.length).toBe(3)
+	await expect(page.locator("#banner")).toBeHidden()
+	// keep it: it replaces the own canvas and survives a reload
+	await page.goto(url)
+	await page.getByRole("button", { name: "Keep as mine" }).click()
+	await expect(page.locator("#banner")).toBeHidden()
+	await page.mouse.click(1000, 100)
+	await page.keyboard.press("Escape")
+	await page.mouse.click(1000, 100)
+	await expect.poll(async () => (await state(page)).nodes.length).toBe(3)
+	await page.waitForTimeout(600) // debounced save
+	await page.reload()
+	await expect.poll(async () => (await state(page)).nodes.length).toBe(3)
+})
+
+test("a stored canvas that cannot be read is set aside, never overwritten", async ({ page }) => {
+	// this page must not save over the planted canvas as it unloads
+	await page.evaluate(() => {
+		const stop = (e: Event) => e.stopImmediatePropagation()
+		addEventListener("pagehide", stop, true)
+		document.addEventListener("visibilitychange", stop, true)
+	})
+	await page.evaluate(
+		() =>
+			new Promise<void>((done) => {
+				const open = indexedDB.open("keyval-store")
+				open.onupgradeneeded = () => open.result.createObjectStore("keyval")
+				open.onsuccess = () => {
+					const tx = open.result.transaction("keyval", "readwrite")
+					tx.objectStore("keyval").put(
+						{ v: 1, nodes: [[0, 0, 0, 0, 0, "x".repeat(300)]], links: [] },
+						"think-doc",
+					)
+					tx.oncomplete = () => done()
+				}
+			}),
+	)
+	await page.reload()
+	await expect(page.locator("#toast")).toContainText("set aside")
+	const kept = await page.evaluate(
+		() =>
+			new Promise((done) => {
+				const open = indexedDB.open("keyval-store")
+				open.onsuccess = () => {
+					const req = open.result.transaction("keyval").objectStore("keyval").get("think-doc-unreadable")
+					req.onsuccess = () => done(req.result)
+				}
+			}),
+	)
+	expect(kept).toMatchObject({ nodes: [[0, 0, 0, 0, 0, "x".repeat(300)]] })
 })
 
 test("large canvases are shared through the server", async ({ page, context }) => {
@@ -117,7 +172,7 @@ test("large canvases are shared through the server", async ({ page, context }) =
 	expect(url).toMatch(/#s=[\w-]{16}$/)
 	await page.goto("about:blank")
 	await page.goto(url)
-	await expect(page.locator("#toast")).toContainText("Viewing a shared canvas")
+	await expect(page.locator("#banner")).toBeVisible()
 	expect((await state(page)).nodes).toHaveLength(400)
 	await page.goto("/#s=AAAAAAAAAAAAAAAA")
 	await expect(page.locator("#toast")).toContainText("broken")

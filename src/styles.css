@@ -230,6 +230,27 @@ svg {
 	background: var(--line);
 	color: var(--ink);
 }
+@media (max-width: 640px) {
+	.panel {
+		flex-wrap: nowrap;
+		padding: 4px;
+		gap: 0;
+	}
+	.panel .count {
+		display: none;
+	}
+	.row {
+		flex-wrap: nowrap;
+		gap: 0;
+	}
+	.swatch {
+		width: 30px;
+	}
+	.tool {
+		min-width: 34px;
+		padding: 0 5px;
+	}
+}
 .tool.danger:hover {
 	background: var(--danger);
 	color: #fff;
@@ -514,7 +535,20 @@ svg {
 	transform: translate(-50%, 0);
 	pointer-events: auto;
 }
-.toast .act {
+.banner {
+	position: fixed;
+	z-index: 4;
+	left: 50%;
+	top: max(14px, env(safe-area-inset-top));
+	transform: translateX(-50%);
+	padding: 8px 14px;
+	border-radius: 18px;
+	white-space: nowrap;
+}
+body:has(.banner:not([hidden])) .toast {
+	top: calc(max(14px, env(safe-area-inset-top)) + 48px);
+}
+.act {
 	margin-left: 10px;
 	color: var(--acc);
 	font-weight: 600;

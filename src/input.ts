@@ -1,4 +1,5 @@
 import { type App, now } from "./app"
+import { clampZoom } from "./core/doc"
 import { F, type Graph } from "./core/graph"
 import type { Renderer } from "./view/render"
 
@@ -110,10 +111,6 @@ export class Input {
 		})
 	}
 
-	get dragging() {
-		return this.mode === "drag"
-	}
-
 	private hitNode(x: number, y: number, slop: number) {
 		const g = this.app.g
 		for (let i = g.nodeEnd - 1; i >= 0; i--) if (g.alive(i) && toNode(g, i, x, y) <= slop) return i
@@ -213,7 +210,9 @@ export class Input {
 		const cancel = ev.type === "pointercancel"
 		const app = this.app
 		if (this.mode === "pinch") {
-			if (this.pointers.size < 2) {
+			if (this.pointers.size >= 2)
+				this.startPinch() // a third finger stays down: pinch with the other two
+			else {
 				this.mode = this.pointers.size ? "dead" : null
 				this.pinch = null
 				app.emit()
@@ -255,6 +254,7 @@ export class Input {
 
 	cancel() {
 		if (this.press) clearTimeout(this.press.timer)
+		if (this.mode === "pan") this.r.canvas.style.cursor = this.space ? "grab" : ""
 		if (this.mode === "drag") this.endDrag(true)
 		else if (this.mode === "blade") this.endBlade()
 		this.press = null
@@ -474,7 +474,7 @@ export class Input {
 			v.x += ev.deltaX / v.z
 			v.y += ev.deltaY / v.z
 		}
-		app.emit()
+		app.dirty = true // the view is not content: no emit, it is saved with the next change or on leaving
 	}
 
 	private key(ev: KeyboardEvent) {
@@ -482,6 +482,8 @@ export class Input {
 		if (t?.closest?.("input,textarea,[contenteditable]")) return
 		const app = this.app
 		const mod = ev.metaKey || ev.ctrlKey
+		// focus on a control or in the sheet: its keys are its own, only undo/redo stay global
+		if (!mod && t?.closest?.("button,a,[tabindex],.sheet")) return
 		const k = ev.key.toLowerCase()
 		if (ev.code === "Space") {
 			ev.preventDefault()
@@ -509,5 +511,3 @@ export class Input {
 		}
 	}
 }
-
-export const clampZoom = (z: number) => Math.min(4, Math.max(0.08, z))

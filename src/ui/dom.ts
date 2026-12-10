@@ -22,3 +22,17 @@ export function svg(markup: string): SVGElement {
 }
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+
+/** A button showing an interface glyph; `label` names it for tooltips and assistive tech. */
+export function iconButton(glyph: string, label: string, onclick: () => void, attrs: Attrs = {}) {
+	const b = h("button", {
+		type: "button",
+		class: "tool",
+		title: label,
+		"aria-label": label,
+		onclick,
+		...attrs,
+	})
+	b.append(svg(glyph))
+	return b
+}

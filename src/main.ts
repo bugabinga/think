@@ -4,13 +4,11 @@ import { App } from "./app"
 import { STEP } from "./core/physics"
 import { whenIconsLoad } from "./icons"
 import { Input } from "./input"
-import { isShareLink, readShareLink, shareLink } from "./share"
-import { loadLocal, saveLocal } from "./store"
-import { $, h, svg } from "./ui/dom"
+import { startSession } from "./session"
+import { $, h, iconButton, svg } from "./ui/dom"
 import { HELP, REDO, SHARE, TRASH, TUNE, UNDO } from "./ui/icons"
 import { renderPanel } from "./ui/panel"
 import { Sheet } from "./ui/sheet"
-import { toast } from "./ui/toast"
 import { loadTuning, tunePanel } from "./ui/tune"
 import { measure, Renderer } from "./view/render"
 import { onThemeChange, palette } from "./view/theme"
@@ -46,13 +44,7 @@ if (import.meta.env.DEV) {
 	document.body.append(tune)
 	cards.push(tune)
 	tunePanel(tune, app)
-	const b = h("button", {
-		"aria-label": "Physics tuning",
-		title: "Physics tuning",
-		onclick: () => toggleCard(tune),
-	})
-	b.append(svg(TUNE))
-	$("help-btn").after(b)
+	$("help-btn").after(iconButton(TUNE, "Physics tuning", () => toggleCard(tune), { class: "" }))
 }
 for (const c of cards) c.classList.add("glass")
 panel.classList.add("glass")
@@ -76,26 +68,12 @@ addEventListener("keydown", (e) => {
 	}
 })
 
-/* persistence: debounced while working, immediately when the page goes away; never while viewing a share */
-let saveTimer = 0
-let loaded = false
-let viewing = false
-const save = () => {
-	if (loaded && !viewing) saveLocal(app.doc())
-}
-addEventListener("pagehide", save)
-document.addEventListener("visibilitychange", () => {
-	if (document.hidden) save()
-})
-
 app.listen(() => {
 	renderPanel(panel, app, renderer.pal, () => sheet.toggle())
 	sheet.sync()
 	hint.classList.toggle("show", app.empty)
 	undoBtn.disabled = !app.history.canUndo
 	redoBtn.disabled = !app.history.canRedo
-	clearTimeout(saveTimer)
-	saveTimer = window.setTimeout(save, 400)
 })
 
 onThemeChange(() => {
@@ -135,7 +113,7 @@ function frame(t: number) {
 				app.awake = false
 				app.g.vx.fill(0)
 				app.g.vy.fill(0)
-				save()
+				session.save()
 			}
 		} else if (n) still = 0
 		app.dirty = true
@@ -147,61 +125,6 @@ function frame(t: number) {
 	}
 }
 
-/* sharing: a link to a snapshot; opening one shows it without touching your own canvas until you keep it */
-const EMPTY = { v: 1 as const, nodes: [], links: [] }
-const leaveShare = () => {
-	viewing = false
-	history.replaceState(null, "", location.pathname + location.search)
-}
-async function openShared() {
-	if (!isShareLink(location.hash)) return false
-	const doc = await readShareLink(location.hash)
-	if (!doc) {
-		leaveShare()
-		toast("This share link is broken or has expired.")
-		return false
-	}
-	save()
-	viewing = true
-	app.replace(doc)
-	app.history.clear()
-	app.emit()
-	toast("Viewing a shared canvas", [
-		[
-			"Keep as mine",
-			() => {
-				leaveShare()
-				save()
-				toast("Kept. It replaced your previous canvas.")
-			},
-		],
-		[
-			"Back to mine",
-			async () => {
-				leaveShare()
-				app.replace((await loadLocal()) ?? EMPTY)
-				app.history.clear()
-				app.emit()
-			},
-		],
-	])
-	return true
-}
-addEventListener("hashchange", () => openShared())
-$("share").onclick = async () => {
-	try {
-		const url = await shareLink(app.doc())
-		await navigator.clipboard.writeText(url)
-		toast("Link copied")
-	} catch (e) {
-		toast(e instanceof Error && e.message.endsWith(".") ? e.message : "Could not copy the link.")
-	}
-}
-
-Promise.all([loadLocal(), document.fonts.ready]).then(async ([doc]) => {
-	if (doc) app.replace(doc)
-	loaded = true
-	await openShared()
-	app.emit()
-	requestAnimationFrame(frame)
-})
+const session = startSession(app)
+requestAnimationFrame(frame)
+document.fonts.ready.then(() => session.start())
