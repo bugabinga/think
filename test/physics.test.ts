@@ -42,7 +42,7 @@ describe("untangling", () => {
 })
 
 /** Hub with three spokes, settled. */
-function star() {
+function star(type: Link = Link.Group) {
 	const g = new Graph()
 	const hub = g.addNode(0, 0)
 	for (const [x, y] of [
@@ -51,15 +51,16 @@ function star() {
 		[0, 90],
 	]) {
 		const i = g.addNode(x, y)
-		g.addLink(hub, i)
+		g.addLink(hub, i, type)
 	}
 	const s = new Simulation(g)
 	for (let i = 0; i < 600; i++) s.step(STEP)
 	return { g, s, hub }
 }
 
-/** Moves the pinned node by (dx, dy) over `seconds`. */
-function drag(g: Graph, s: Simulation, i: number, dx: number, dy: number, seconds: number) {
+/** Moves the pinned node by (dx, dy) over `seconds`, with the pointer at `yank` times tearing speed. */
+function drag(g: Graph, s: Simulation, i: number, dx: number, dy: number, seconds: number, yank: number) {
+	s.yank = yank
 	g.flags[i] |= F.Pinned
 	const n = Math.round(seconds / STEP)
 	for (let k = 0; k < n; k++) {
@@ -68,12 +69,13 @@ function drag(g: Graph, s: Simulation, i: number, dx: number, dy: number, second
 		s.step(STEP)
 	}
 	g.flags[i] &= ~F.Pinned
+	s.yank = 0
 }
 
 describe("dragging", () => {
 	it("a slow drag pulls linked nodes along", () => {
 		const { g, s, hub } = star()
-		drag(g, s, hub, 400, 0, 2)
+		drag(g, s, hub, 400, 0, 2, 0.1)
 		expect(g.linkCount).toBe(3)
 		for (let e = 0; e < g.linkEnd; e++) expect(Math.abs(g.x[g.b[e]] - g.x[hub])).toBeLessThan(250)
 	})
@@ -81,9 +83,22 @@ describe("dragging", () => {
 		const { g, s, hub } = star()
 		const torn: number[] = []
 		s.onTear = (e) => torn.push(e)
-		drag(g, s, hub, -900, 400, 0.12)
+		drag(g, s, hub, -900, 400, 0.3, 1.1)
 		expect(g.linkCount).toBe(0)
 		expect(torn).toHaveLength(3)
+	})
+	for (const [name, t] of Object.entries(Link))
+		it(`${name}: a long drag just under tearing speed keeps the link; a yank ${t === Link.Opposes ? "too" : "tears it"}`, () => {
+			for (const yank of [0.95, 1.05]) {
+				const { g, s } = star(t)
+				drag(g, s, 1, -1500, 0, 1.5, yank)
+				expect(g.linkCount).toBe(yank > 1 && t !== Link.Opposes ? 2 : 3)
+			}
+		})
+	it("pushing toward linked nodes at speed tears nothing", () => {
+		const { g, s } = star()
+		drag(g, s, 1, 60, 0, 0.05, 3)
+		expect(g.linkCount).toBe(3)
 	})
 	it("links inside the dragged set never tear", () => {
 		const { g, s } = star()

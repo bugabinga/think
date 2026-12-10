@@ -7,6 +7,8 @@ const LONG_PRESS = 430
 /** Drag starts once the pointer moved this far (px): mouse, touch. */
 const SLOP = [4, 9]
 const TRASH_R = 64
+/** Pointer speed is measured over this window (ms). */
+const SPEED_WINDOW = 60
 
 /** Distance from a point to a segment. */
 function toSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
@@ -82,6 +84,8 @@ export class Input {
 	private space = false
 	private last = { x: 0, y: 0 }
 	private screen = { x: 0, y: 0 }
+	/** Recent drag positions on screen, for the pointer speed. */
+	private trail: { t: number; x: number; y: number }[] = []
 	private bladeAt = { x: 0, y: 0 }
 	private cutting = false
 	trashShown = false
@@ -327,6 +331,7 @@ export class Input {
 			g.vx[s] = g.vy[s] = 0
 		}
 		this.last = this.r.toWorld(pr.sx, pr.sy)
+		this.trail = [{ t: performance.now(), x: pr.sx, y: pr.sy }]
 		this.r.canvas.style.cursor = "grabbing"
 		app.wake()
 		app.emit()
@@ -340,6 +345,7 @@ export class Input {
 		const dy = w.y - this.last.y
 		this.last = w
 		this.screen = { x: sx, y: sy }
+		this.trail.push({ t: performance.now(), x: sx, y: sy })
 		for (const s of app.selNodes) {
 			g.x[s] += dx
 			g.y[s] += dy
@@ -413,7 +419,19 @@ export class Input {
 			app.candidate = -1
 			app.ghost = []
 		}
+		app.sim.yank = this.speed() / app.cfg.tearSpeed
 		this.holdTargets()
+	}
+
+	/** Pointer speed over the last few ms (screen px/s); falls to 0 once the pointer rests. */
+	private speed() {
+		const now = performance.now()
+		const tr = this.trail
+		while (tr.length > 2 && now - tr[1].t > SPEED_WINDOW) tr.shift()
+		const a = tr[0]
+		const b = tr[tr.length - 1]
+		const dt = Math.max(now - a.t, 16)
+		return tr.length > 1 ? (Math.hypot(b.x - a.x, b.y - a.y) * 1000) / dt : 0
 	}
 
 	/**
@@ -442,6 +460,7 @@ export class Input {
 		const app = this.app
 		const g = app.g
 		for (const s of app.selNodes) g.flags[s] &= ~F.Pinned
+		app.sim.yank = 0
 		app.dragging = false
 		this.mode = null
 		this.r.canvas.style.cursor = ""

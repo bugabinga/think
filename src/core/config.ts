@@ -14,8 +14,8 @@ export const DEFAULTS = {
 	range: 420,
 	/** Link length on top of both radii. */
 	rest: 70,
-	/** Stretch beyond rest (relative) at which a link pulled out of a drag tears. */
-	tear: 1.25,
+	/** Pointer speed (screen px/s) at which a drag tears the links it stretches. */
+	tearSpeed: 3000,
 	/** How close (screen px) a dragged node must come to link. */
 	snap: 48,
 	/** Push of links off unlinked nodes lying on them. */
@@ -28,13 +28,10 @@ export const DEFAULTS = {
 	cloud: 0.45,
 	groupLen: 0.6,
 	groupK: 3,
-	groupTear: 1.8,
 	dependsLen: 1,
 	dependsK: 1,
-	dependsTear: 1,
 	looseLen: 1.7,
 	looseK: 0.3,
-	looseTear: 0.6,
 	opposesLen: 1.9,
 	opposesK: 1.2,
 }
@@ -43,16 +40,16 @@ export type Config = { -readonly [K in keyof typeof DEFAULTS]: number }
 
 export const config = (over: Partial<Config> = {}): Config => ({ ...DEFAULTS, ...over })
 
-/** Length factor, stiffness factor and tear factor of a link type. */
-export function typeParams(c: Config, t: Link): [number, number, number] {
+/** Length factor and stiffness factor of a link type. */
+export function typeParams(c: Config, t: Link): [number, number] {
 	switch (t) {
 		case Link.Group:
-			return [c.groupLen, c.groupK, c.groupTear]
+			return [c.groupLen, c.groupK]
 		case Link.Depends:
-			return [c.dependsLen, c.dependsK, c.dependsTear]
+			return [c.dependsLen, c.dependsK]
 		case Link.Loose:
-			return [c.looseLen, c.looseK, c.looseTear]
+			return [c.looseLen, c.looseK]
 		default:
-			return [c.opposesLen, c.opposesK, Number.POSITIVE_INFINITY]
+			return [c.opposesLen, c.opposesK]
 	}
 }

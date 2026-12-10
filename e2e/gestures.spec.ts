@@ -60,14 +60,14 @@ async function star(page: import("@playwright/test").Page) {
 	return hub
 }
 
-test("a slow drag pulls linked nodes along; a fast yank tears the links", async ({ page }) => {
+test("a drag under 3000 px/s pulls linked nodes along; a faster yank tears the links", async ({ page }) => {
 	const hub = await star(page)
 	const p = await at(page, hub)
-	await drag(page, p, { x: p.x + 200, y: p.y }, 60, 30)
+	await drag(page, p, { x: p.x - 400, y: p.y }, 20, 16) // at most 1250 px/s
 	await settle(page)
 	expect((await state(page)).links).toHaveLength(3)
 	const q = await at(page, hub)
-	await drag(page, q, { x: q.x - 700, y: q.y + 300 }, 6, 16)
+	await drag(page, q, { x: q.x + 800, y: q.y + 200 }, 4, 16) // well over 3000 px/s
 	await page.waitForTimeout(300)
 	expect((await state(page)).links).toHaveLength(0)
 })

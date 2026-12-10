@@ -11,7 +11,9 @@ const cell = (v: number) => Math.floor(v / CELL)
 /** Velocity clamp, px/s. */
 const MAX_V = 4000
 /** Strain above 1 must last this long (s) before a link tears. */
-const TEAR_HOLD = 0.05
+const TEAR_HOLD = 0.02
+/** A link must be stretched this much beyond its resting length (relative) for a yank to tear it. */
+const TAUT = 0.15
 /** Free (unlinked) nodes repel linked ones only within this range, so clusters don't drift away from them. */
 const NEAR = 170
 const LINK_GAP = 22
@@ -24,11 +26,14 @@ const EXHAUST = 20
 
 /**
  * Force simulation over a Graph. Unlinked nodes never move on their own; pinned (dragged) nodes are moved
- * by the pointer only. Links leaving the pinned set may tear when stretched too far for too long.
+ * by the pointer only. Links leaving the pinned set tear when yanked: pulled taut while the pointer moves
+ * at tearing speed.
  */
 export class Simulation {
 	cfg: Config
-	/** Per link: stretch relative to its tearing point (1 = tears), for links leaving the dragged set. */
+	/** Pointer speed relative to tearing speed, set by whoever drags. */
+	yank = 0
+	/** Per link: how close it is to tearing (1 = tears), for links leaving the dragged set. */
 	strain = new Float32Array(0)
 	topo: Topology = { groups: [], cyclic: new Uint8Array(0) }
 	onTear: (e: number) => void = () => {}
@@ -110,7 +115,7 @@ export class Simulation {
 		for (let e = 0; e < g.linkEnd; e++) {
 			if (!g.linkAlive[e]) continue
 			const t = g.type[e] as Link
-			const [lenF, kF, tearF] = params[t]
+			const [lenF, kF] = params[t]
 			const a = g.a[e]
 			const b = g.b[e]
 			const dx = x[b] - x[a]
@@ -122,7 +127,7 @@ export class Simulation {
 			const pb = flags[b] & F.Pinned
 			// resting pre-stretch (from repulsion) doesn't count toward tearing
 			if (pa === pb) this.base[e] = Math.max(s, 0)
-			this.strain[e] = t === Link.Opposes ? 0 : (s - this.base[e]) / (c.tear * tearF)
+			this.strain[e] = pa !== pb && t !== Link.Opposes && s - this.base[e] > TAUT ? this.yank : 0
 			let force = c.spring * kF * (d - rest)
 			if (t === Link.Opposes && force > 0) force = 0 // opposes only pushes
 			const f = (force / d) * dt
@@ -134,7 +139,7 @@ export class Simulation {
 				vx[b] -= dx * f
 				vy[b] -= dy * f
 			}
-			if (pa !== pb && this.strain[e] > 1) {
+			if (this.strain[e] > 1) {
 				this.hold[e] += dt
 				if (this.hold[e] > TEAR_HOLD) {
 					this.hold[e] = 0
