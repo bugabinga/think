@@ -29,10 +29,12 @@ export async function loadLocal(): Promise<Stored> {
 	}
 }
 
+/** Keeps the canvas; false if it could not (private mode or quota: the canvas still works, it isn't kept). */
 export async function saveLocal(doc: Doc) {
 	try {
 		await set(KEY, doc)
+		return true
 	} catch {
-		// private mode or quota: the canvas still works, it just isn't kept
+		return false
 	}
 }

@@ -1,38 +1,48 @@
 import type { Doc } from "./doc"
 
-/** Undo steps kept; older ones are forgotten. */
+/** Undo steps kept, and nodes across all of them (memory, on big canvases); older steps are forgotten. */
 const DEPTH = 500
+const NODES = 250_000
 
 /** Undo/redo over whole-document snapshots. Strings are shared between snapshots, so they are cheap. */
 export class History {
 	private past: Doc[] = []
 	private future: Doc[] = []
+	private nodes = 0
 
 	/** Records the state before a change. */
 	push(before: Doc) {
-		if (this.past.push(before) > DEPTH) this.past.shift()
+		this.nodes += before.nodes.length
+		this.past.push(before)
+		while (this.past.length > 1 && (this.past.length > DEPTH || this.nodes > NODES))
+			this.nodes -= (this.past.shift() as Doc).nodes.length
 		this.future.length = 0
 	}
 
 	undo(current: Doc): Doc | undefined {
-		const d = this.past.pop()
+		const d = this.drop()
 		if (d) this.future.push(current)
 		return d
 	}
 
 	redo(current: Doc): Doc | undefined {
 		const d = this.future.pop()
-		if (d) this.past.push(current)
+		if (d) {
+			this.past.push(current)
+			this.nodes += current.nodes.length
+		}
 		return d
 	}
 
 	/** Takes back the last recorded state without making it redoable: for a cancelled gesture. */
 	drop(): Doc | undefined {
-		return this.past.pop()
+		const d = this.past.pop()
+		if (d) this.nodes -= d.nodes.length
+		return d
 	}
 
 	clear() {
-		this.past.length = this.future.length = 0
+		this.past.length = this.future.length = this.nodes = 0
 	}
 
 	get canUndo() {

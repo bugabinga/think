@@ -52,6 +52,23 @@ test("a just placed node drags at once; a click on the selected node renames it"
 	expect(await page.evaluate(() => window.think.app.g.title[0])).toBe("Pasted Ünï")
 })
 
+test("holding Backspace clears a name but keeps the node; Delete mid-press does nothing", async ({
+	page,
+}) => {
+	await page.mouse.click(400, 300)
+	await page.keyboard.type("ab")
+	for (let k = 0; k < 6; k++) await page.keyboard.down("Backspace") // held: repeats
+	await page.keyboard.up("Backspace")
+	expect((await state(page)).nodes).toHaveLength(1)
+	await page.keyboard.press("Escape")
+	const p = await at(page, 0)
+	await page.mouse.move(p.x, p.y)
+	await page.mouse.down()
+	await page.keyboard.press("Delete")
+	await page.mouse.up()
+	expect((await state(page)).nodes).toHaveLength(1)
+})
+
 test("keyboard only: N places, typing names, arrows move between nodes", async ({ page }) => {
 	for (const t of ["One", "Two", "Three"]) {
 		await page.keyboard.press("n")
@@ -270,10 +287,21 @@ test("a node linked through a neighbour holds still to be linked to", async ({ p
 	await settle(page)
 	const from = await at(page, c)
 	const to = await at(page, b)
-	await drag(page, from, { x: to.x, y: to.y - 75 }, 25, 16)
+	// from the moment it is within reach, the target stays exactly where it is until the drop
+	const m = page.mouse
+	await m.move(from.x, from.y)
+	await m.down()
+	let held: { x: number; y: number } | null = null
+	for (let k = 1; k <= 25; k++) {
+		await m.move(from.x + ((to.x - from.x) * k) / 25, from.y + ((to.y - 75 - from.y) * k) / 25)
+		await page.waitForTimeout(16)
+		const p = await at(page, b)
+		if (held) expect(Math.hypot(p.x - held.x, p.y - held.y)).toBeLessThan(1)
+		else if (await page.evaluate((b) => window.think.app.g.flags[b] & 16, b)) held = p // F.Held
+	}
+	expect(held).not.toBeNull()
+	await m.up()
 	expect(await page.evaluate(([c, b]) => window.think.app.g.linkBetween(c, b) >= 0, [c, b])).toBe(true)
-	const after = await at(page, b)
-	expect(Math.hypot(after.x - to.x, after.y - to.y)).toBeLessThan(25)
 })
 
 test("when everything is off screen, a button (or Home) brings it back", async ({ page }) => {

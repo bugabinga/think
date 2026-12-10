@@ -29,9 +29,8 @@ test("link types and direction are set in the toolbar, with one undo step each",
 
 test("the sheet edits title, icon and notes; titles widen the node", async ({ page }) => {
 	const [a] = await place(page, [[500, 400]])
-	const p = await at(page, a)
-	await page.mouse.click(p.x, p.y)
-	await page.keyboard.press("Enter")
+	await page.keyboard.press("Enter") // ends naming the new node
+	await page.keyboard.press("Enter") // opens it
 	const title = page.getByRole("textbox", { name: "Title" })
 	await expect(title).toBeFocused()
 	await title.fill("A rather long title for a node")

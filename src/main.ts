@@ -66,7 +66,7 @@ sheet.onClose = () => {
 	if (restore && v.x === restore.ax && v.y === restore.ay) {
 		v.x = restore.x
 		v.y = restore.y
-		app.dirty = app.unsaved = true
+		app.moved()
 	}
 	restore = null
 }
@@ -83,27 +83,18 @@ sheet.onShow = (i, s) => {
 		view.x = g.x[i] - (s.left / 2 - w / 2) / view.z // sheet on the right
 	else view.y = g.y[i] - (s.top / 2 - h / 2) / view.z // bottom sheet
 	restore = { x: restore?.x ?? before.x, y: restore?.y ?? before.y, ax: view.x, ay: view.y }
-	app.dirty = app.unsaved = true
+	app.moved()
 }
 fitBtn.onclick = () => app.showAll(renderer.w, renderer.h)
 undoBtn.onclick = () => app.undo()
 redoBtn.onclick = () => app.redo()
 /* Enter or a double tap opens the selected node in the sheet; typing on an untitled one names it in place */
 input.onOpen = () => sheet.show()
-input.onName = (i) => sheet.open || namer.open(i)
-addEventListener("keydown", (e) => {
-	const t = e.target as HTMLElement
-	if (e.defaultPrevented || app.selNodes.size !== 1 || t.closest("input,textarea,[contenteditable],.sheet"))
-		return
-	const [i] = app.selNodes
-	const typing =
-		e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey && !app.g.title[i]
-	const enter = e.key === "Enter" && !t.closest("button,a,[tabindex]") // those activate themselves
-	if (!enter && !typing) return
-	e.preventDefault()
-	if (typing) namer.open(i, e.key)
-	else sheet.show()
-})
+input.onName = (i, text) => {
+	if (!sheet.open) return namer.open(i, text)
+	if (text) app.setTitle(i, text) // the sheet is open: its title field takes the name
+	sheet.show()
+}
 
 app.listen(() => {
 	renderPanel(panel, app, renderer.pal, () => sheet.toggle())
@@ -115,13 +106,12 @@ app.listen(() => {
 
 onThemeChange(() => {
 	renderer.setPalette(palette())
-	app.emit()
+	app.emit(false)
 })
 // a title in a script whose font subset arrives later was measured in a fallback font
 document.fonts.addEventListener("loadingdone", () => {
 	renderer.remeasure()
-	app.refit()
-	app.wake() // wider nodes may now overlap
+	if (app.refit()) app.wake() // wider nodes may now overlap
 })
 whenIconsLoad(() => {
 	app.dirty = true

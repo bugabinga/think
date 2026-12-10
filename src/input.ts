@@ -140,11 +140,14 @@ export class Input {
 
 	private down(ev: PointerEvent) {
 		const c = this.r.canvas
+		// a press on the canvas ends editing in a field (the namer, the sheet); on touch, the emulated mouse
+		// events that would move focus again later are suppressed, so a field the tap opens keeps it
+		;(document.activeElement as HTMLElement | null)?.blur()
+		if (ev.pointerType !== "mouse") ev.preventDefault()
 		try {
 			c.setPointerCapture(ev.pointerId)
 		} catch {}
 		this.pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY })
-		clearTimeout(this.renameTimer)
 		if (this.pointers.size === 2) {
 			this.cancel()
 			this.startPinch()
@@ -222,7 +225,7 @@ export class Input {
 			else {
 				this.mode = this.pointers.size ? "dead" : null
 				this.pinch = null
-				app.emit()
+				app.moved()
 			}
 			return
 		}
@@ -233,7 +236,7 @@ export class Input {
 		if (this.mode === "pan") {
 			this.mode = null
 			this.r.canvas.style.cursor = this.space ? "grab" : ""
-			app.emit()
+			app.moved()
 			return
 		}
 		const pr = this.press
@@ -299,10 +302,9 @@ export class Input {
 
 	/** Opens a node for editing: a double tap or click on it. */
 	onOpen = (_node: number) => {}
-	/** Names a node in place: a node just placed with a mouse, or a tap on the selected node. */
-	onName = (_node: number) => {}
+	/** Names a node in place, starting with `text` if given: just placed, tapped while selected, or typed on. */
+	onName = (_node: number, _text?: string) => {}
 	private lastTap = { node: -1, t: 0 }
-	private renameTimer = 0
 
 	private tap(pr: Press) {
 		const app = this.app
@@ -313,8 +315,7 @@ export class Input {
 			this.lastTap = { node: again ? -1 : pr.target, t: now() }
 			app.select([pr.target])
 			if (again) this.onOpen(pr.target)
-			// a tap on the selected node names it, once it is clear that no second tap follows
-			else if (chosen) this.renameTimer = window.setTimeout(() => this.onName(pr.target), DOUBLE_TAP)
+			else if (chosen) this.onName(pr.target) // at once: iOS raises a keyboard only within the tap
 		} else if (pr.kind === "node") app.toggleNode(pr.target)
 		else if (pr.kind === "link") pr.shift ? app.toggleLink(pr.target) : app.select([], [pr.target])
 		else if ((app.selNodes.size || app.selLinks.size) && !app.selNodes.has(app.fresh)) app.select([])
@@ -360,17 +361,19 @@ export class Input {
 			g.x[s] += dx
 			g.y[s] += dy
 		}
-		this.findCandidate()
 		app.wake() // the frame loop refreshes the rest of the drag
 	}
 
-	/** The nearest unselected node within snapping distance of the dragged set, and who would link to it. */
-	private findCandidate() {
+	/**
+	 * One pass over the nodes near the dragged set. The nearest within snapping distance is the link candidate,
+	 * with the dragged nodes that would link to it. All within twice that and not linked to the set hold still:
+	 * they are what you aim at, and without this a target linked through a neighbour is pulled away.
+	 */
+	private scanTargets() {
 		const app = this.app
 		const g = app.g
 		const th = app.cfg.snap / app.view.z
-		let best = -1
-		let bd = th
+		const reach = 2 * th
 		let x0 = Number.POSITIVE_INFINITY
 		let x1 = Number.NEGATIVE_INFINITY
 		let y0 = Number.POSITIVE_INFINITY
@@ -381,21 +384,29 @@ export class Input {
 			y0 = Math.min(y0, g.y[s] - g.hh[s])
 			y1 = Math.max(y1, g.y[s] + g.hh[s])
 		}
+		let best = -1
+		let bd = th
 		for (let t = 0; t < g.nodeEnd; t++) {
+			g.flags[t] &= ~F.Held
 			if (!g.alive(t) || g.flags[t] & F.Pinned) continue
 			if (
-				g.x[t] + g.hw[t] < x0 - th ||
-				g.x[t] - g.hw[t] > x1 + th ||
-				g.y[t] + g.hh[t] < y0 - th ||
-				g.y[t] - g.hh[t] > y1 + th
+				g.x[t] + g.hw[t] < x0 - reach ||
+				g.x[t] - g.hw[t] > x1 + reach ||
+				g.y[t] + g.hh[t] < y0 - reach ||
+				g.y[t] - g.hh[t] > y1 + reach
 			)
 				continue
+			let d = Number.POSITIVE_INFINITY
+			let linked = false
 			for (const s of app.selNodes) {
-				const d = gap(g, s, t)
-				if (d < bd) {
-					bd = d
-					best = t
-				}
+				d = Math.min(d, gap(g, s, t))
+				linked ||= g.linkBetween(s, t) >= 0
+			}
+			if (d >= reach) continue
+			if (!linked) g.flags[t] |= F.Held
+			if (d < bd) {
+				bd = d
+				best = t
 			}
 		}
 		app.ghost = best >= 0 ? [...app.selNodes].filter((s) => g.linkBetween(s, best) < 0) : []
@@ -403,13 +414,14 @@ export class Input {
 	}
 
 	/**
-	 * Called every frame of a drag: the pointer speed (for tearing), the bin (shown while dragging an unlinked
-	 * selection; a drop over it deletes) and the targets that hold still.
+	 * Called every frame of a drag: link candidate and targets that hold still, the bin (shown while dragging
+	 * an unlinked selection; a drop over it deletes) and the pointer speed (for tearing).
 	 */
 	refreshDrag() {
 		if (this.mode !== "drag") return
 		const app = this.app
 		const g = app.g
+		this.scanTargets()
 		let linked = false
 		for (const s of app.selNodes)
 			if (g.degree[s]) {
@@ -434,29 +446,6 @@ export class Input {
 		const t = performance.now()
 		this.trail.push({ t, ...this.screen })
 		app.sim.yank = speed(this.trail, t) / app.cfg.tearSpeed
-		this.holdTargets()
-	}
-
-	/**
-	 * Nodes near the dragged set that it is not linked to hold still: they are what you aim at, and
-	 * without this a target linked through a neighbour is pulled away as you approach.
-	 */
-	private holdTargets() {
-		const app = this.app
-		const g = app.g
-		const reach = (2 * app.cfg.snap) / app.view.z
-		for (let t = 0; t < g.nodeEnd; t++) {
-			if (!g.alive(t) || g.flags[t] & F.Pinned) continue
-			let near = false
-			for (const s of app.selNodes)
-				if (Math.abs(g.x[s] - g.x[t]) < g.hw[s] + g.hw[t] + reach && gap(g, s, t) < reach) {
-					near = true
-					break
-				}
-			if (!near) continue
-			for (const s of app.selNodes) if (g.linkBetween(s, t) >= 0) near = false
-			if (near) g.vx[t] = g.vy[t] = 0
-		}
 	}
 
 	private endDrag(cancel: boolean) {
@@ -464,6 +453,7 @@ export class Input {
 		const g = app.g
 		this.refreshDrag() // the bin under the pointer at release counts, even before a frame showed it
 		for (const s of app.selNodes) g.flags[s] &= ~F.Pinned
+		for (let t = 0; t < g.nodeEnd; t++) g.flags[t] &= ~F.Held
 		app.sim.yank = 0
 		app.dragging = false
 		this.mode = null
@@ -533,11 +523,10 @@ export class Input {
 			v.y += ev.deltaY / v.z
 		}
 		// the view is not content: no emit (no UI to update), just a frame and a save later
-		app.dirty = app.unsaved = true
+		app.moved()
 	}
 
 	private key(ev: KeyboardEvent) {
-		clearTimeout(this.renameTimer) // a key decides what happens to the node; a late rename would steal it
 		// focus, not the event's target: a field may hand its key on by giving up focus (see Namer)
 		const t = document.activeElement as HTMLElement | null
 		if (t?.closest?.("input,textarea,[contenteditable]")) return
@@ -547,7 +536,18 @@ export class Input {
 		if (!mod && t?.closest?.(".sheet")) return
 		if ((ev.key === " " || ev.key === "Enter") && t?.closest?.("button,a,[tabindex]")) return
 		const k = ev.key.toLowerCase()
-		if (ev.code === "Space") {
+		// mid-gesture the gesture owns the canvas: only Escape (cancel) and Space (pan) apply
+		if (this.mode && this.mode !== "pan" && k !== "escape" && ev.code !== "Space") return
+		const one =
+			app.selNodes.size === 1 && !app.selLinks.size ? (app.selNodes.values().next().value as number) : -1
+		const printable = ev.key.length === 1 && ev.key !== " " && !mod && !ev.altKey
+		if (one >= 0 && printable && !app.g.title[one]) {
+			ev.preventDefault() // typing on an untitled node names it
+			this.onName(one, ev.key)
+		} else if (one >= 0 && ev.key === "Enter") {
+			ev.preventDefault()
+			this.onOpen(one)
+		} else if (ev.code === "Space") {
 			ev.preventDefault()
 			if (!ev.repeat && !this.space) {
 				this.space = true
@@ -573,19 +573,13 @@ export class Input {
 		} else if (k === "escape") {
 			if (this.mode) this.cancel()
 			app.select([])
-		} else if (k === "n" && !mod && !ev.altKey && !this.untitledSelected()) {
+		} else if (k === "n" && !mod && !ev.altKey) {
 			ev.preventDefault()
 			this.onName(app.addNode(...this.freeSpot()))
 		} else if (k.startsWith("arrow") && !mod) {
 			ev.preventDefault()
 			this.step(k.slice(5) as "left" | "right" | "up" | "down")
 		}
-	}
-
-	/** Typing on a single untitled node names it, so N is not "new" then. */
-	private untitledSelected() {
-		const { selNodes, g } = this.app
-		return selNodes.size === 1 && !g.title[selNodes.values().next().value as number]
 	}
 
 	/** A place near the middle of the screen where a new node overlaps none. */
@@ -632,7 +626,7 @@ export class Input {
 		if (Math.abs(g.x[best] - view.x) > mx || Math.abs(g.y[best] - view.y) > my) {
 			view.x = g.x[best]
 			view.y = g.y[best]
-			app.dirty = app.unsaved = true
+			app.moved()
 		}
 	}
 }

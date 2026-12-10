@@ -227,6 +227,10 @@ export class Simulation {
 		let maxV = 0
 		for (let i = 0; i < g.nodeEnd; i++) {
 			if (!(flags[i] & F.Alive) || flags[i] & F.Pinned || degree[i] === 0) continue
+			if (flags[i] & F.Held) {
+				vx[i] = vy[i] = 0
+				continue
+			}
 			let ux = vx[i] * damp
 			let uy = vy[i] * damp
 			let v = Math.hypot(ux, uy)

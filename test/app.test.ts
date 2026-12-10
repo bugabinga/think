@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { App } from "../src/app"
+import { parseDoc } from "../src/core/doc"
 
 const app = () => new App((title) => 30 + title.length * 7)
 
@@ -48,5 +49,65 @@ describe("app", () => {
 		const n = a.addNode(0, 0)
 		a.setTitle(n, `${"x".repeat(199)}😀`)
 		expect(a.g.title[n]).toBe("x".repeat(199))
+	})
+})
+
+describe("any sequence of commands", () => {
+	it("leaves a canvas that loads again", () => {
+		let seed = 7
+		const rnd = (n: number) => {
+			seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+			return seed % n
+		}
+		for (let run = 0; run < 20; run++) {
+			const a = app()
+			for (let step = 0; step < 300; step++) {
+				const g = a.g
+				const live: number[] = []
+				for (let i = 0; i < g.nodeEnd; i++) if (g.alive(i)) live.push(i)
+				const pick = () => live[rnd(live.length)]
+				switch (live.length < 2 ? 0 : rnd(10)) {
+					case 0:
+						a.addNode(rnd(800), rnd(800))
+						break
+					case 1:
+						a.link([rnd(g.nodeEnd)], pick()) // any slot, deleted ones too
+						break
+					case 2:
+						a.select([pick()])
+						a.deleteSelection()
+						break
+					case 3:
+						a.undo()
+						break
+					case 4:
+						a.redo()
+						break
+					case 5:
+						a.setTitle(pick(), "x".repeat(rnd(300)))
+						break
+					case 6:
+						a.select([pick()])
+						a.setColor(rnd(8))
+						break
+					case 7: {
+						const e = rnd(g.linkEnd + 1)
+						if (g.linkAlive[e]) {
+							a.select([], [e])
+							a.setType(rnd(4) as 0 | 1 | 2 | 3)
+							if (rnd(2)) a.cut(e)
+						}
+						break
+					}
+					case 8:
+						a.commit()
+						a.revert()
+						break
+					default:
+						for (let k = 0; k < 10; k++) a.sim.step(1 / 120)
+				}
+				expect(parseDoc(a.doc())).not.toBeNull()
+			}
+		}
 	})
 })

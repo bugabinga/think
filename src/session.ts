@@ -30,32 +30,34 @@ export function startSession(app: App) {
 
 	// other tabs of this canvas: each save is announced, and a tab with nothing unsaved follows it
 	const tabs = new BroadcastChannel("think")
-	const save = () => {
-		if (!writable || viewing || !app.unsaved) return
-		app.unsaved = false
-		saveLocal(app.doc()).then(() => tabs.postMessage("saved"))
+	const save = async () => {
+		if (!writable || viewing || !(app.unsaved || app.viewMoved)) return
+		app.unsaved = app.viewMoved = false
+		if (await saveLocal(app.doc())) tabs.postMessage("saved")
 	}
+	// a tab with unsaved content keeps it, and its next save wins; one whose view only moved follows
 	tabs.onmessage = async () => {
 		if (viewing || app.unsaved || app.dragging) return
-		const doc = (await own())?.doc
-		if (!doc || viewing || app.unsaved || sameContent(doc, app.doc())) return // only the view moved there
-		app.replace(doc, true) // keeps this tab's view and selection
-		// the layout is the other tab's to settle: its next save brings it here. Settling here too
-		// would save, and the two tabs would follow each other forever.
+		const run = latest // not a step of its own: a share link opening meanwhile must not be cancelled
+		const { doc } = await loadLocal()
+		if (!doc || run !== latest || viewing || app.unsaved || sameContent(doc, app.doc())) return
+		// keeps this tab's view and selection; the layout stays as saved, for the other tab to settle:
+		// settling here too would save, and the two tabs would follow each other forever
+		app.replace(doc, true)
 		app.awake = false
 		app.history.clear()
-		app.emit()
-		app.unsaved = false
+		app.emit(false)
 	}
 	let warned = false
 	const show = (doc: Doc, shared: boolean) => {
 		viewing = shared
 		warned = false
 		banner.hidden = !shared
-		app.replace(doc)
+		app.replace(doc) // asleep: the layout stays exactly as it was left
+		app.awake = false
 		app.history.clear()
-		app.emit()
-		app.unsaved = false // just loaded: nothing of this tab's to save yet
+		app.unsaved = app.viewMoved = false // just loaded: nothing of this tab's to save yet
+		app.emit(false)
 	}
 	const clearHash = () => history.replaceState(null, "", location.pathname + location.search)
 	/** Loads your own canvas; undefined if this step was overtaken by a newer one. */
@@ -147,8 +149,7 @@ export function startSession(app: App) {
 			else if (stored?.doc) show(stored.doc, false)
 			writable = stored?.problem !== "locked"
 			await follow()
-			app.emit()
-			app.unsaved = false
+			app.emit(false)
 		},
 	}
 }

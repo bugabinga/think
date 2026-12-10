@@ -145,4 +145,12 @@ describe("history", () => {
 		}
 		expect([n, last]).toEqual([500, 100])
 	})
+	it("keeps fewer steps of a big canvas", () => {
+		const h = new History()
+		const big = { v: 1 as const, nodes: Array(50_000).fill([0, 0, 0, 0, 0]), links: [] }
+		for (let i = 0; i < 20; i++) h.push(big)
+		let n = 0
+		while (h.undo(big)) n++
+		expect(n).toBe(5)
+	})
 })

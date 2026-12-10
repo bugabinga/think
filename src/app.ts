@@ -52,8 +52,10 @@ export class App {
 	awake = false
 	/** Something visible changed: draw a frame. */
 	dirty = true
-	/** Content, view or layout changed since the last save. */
+	/** Content or layout changed since the last save: other tabs' saves wait for it. */
 	unsaved = false
+	/** Only the view moved since the last save: kept with the next one. */
+	viewMoved = false
 
 	private listeners = new Set<() => void>()
 	private editKey = ""
@@ -89,10 +91,16 @@ export class App {
 		this.listeners.add(f)
 	}
 
-	emit() {
+	/** Notifies listeners; `content` false for a change that needs no saving (selection, theme, a load). */
+	emit(content = true) {
 		this.dirty = true
-		this.unsaved = true
+		if (content) this.unsaved = true
 		for (const f of this.listeners) f()
+	}
+
+	/** The view moved: a frame, and the view goes with the next save. */
+	moved() {
+		this.dirty = this.viewMoved = true
 	}
 
 	wake() {
@@ -108,7 +116,7 @@ export class App {
 	/** Cancels the gesture that recorded the last undo step: everything goes back, nothing to redo. */
 	revert() {
 		const d = this.history.drop()
-		if (d) this.replace(d, true)
+		if (d) this.restore(d)
 	}
 
 	/** Ends a coalescing edit: the next change is its own undo step. */
@@ -127,18 +135,26 @@ export class App {
 	}
 
 	/**
-	 * Replaces everything with a document. Undo and redo keep the view and the selected nodes that still exist
-	 * (node ids are stable); link ids are not, so selected links are dropped.
+	 * Replaces everything with a document, without waking the simulation: a loaded layout stays as it was.
+	 * `keep` keeps the view and the selected nodes that still exist (node ids are stable); link ids are not,
+	 * so selected links are dropped. The caller emits.
 	 */
-	replace(doc: Doc, undoing = false) {
+	replace(doc: Doc, keep = false) {
 		load(this.g, doc)
 		this.refit()
-		if (doc.view && !undoing) Object.assign(this.view, doc.view)
-		for (const i of this.selNodes) if (!undoing || !this.g.alive(i)) this.selNodes.delete(i)
+		if (doc.view && !keep) Object.assign(this.view, doc.view)
+		for (const i of this.selNodes) if (!keep || !this.g.alive(i)) this.selNodes.delete(i)
 		this.selLinks.clear()
 		this.born.clear()
-		this.candidate = -1
+		this.candidate = this.hoverLink = this.fresh = -1
 		this.ghost = []
+		this.dirty = true
+	}
+
+	/** Undo, redo or revert: back to a recorded state, which then settles where it likes. */
+	private restore(d: Doc) {
+		this.editKey = ""
+		this.replace(d, true)
 		this.wake()
 		this.emit()
 	}
@@ -146,15 +162,13 @@ export class App {
 	undo() {
 		if (this.dragging) return
 		const d = this.history.undo(toDoc(this.g))
-		this.editKey = ""
-		if (d) this.replace(d, true)
+		if (d) this.restore(d)
 	}
 
 	redo() {
 		if (this.dragging) return
 		const d = this.history.redo(toDoc(this.g))
-		this.editKey = ""
-		if (d) this.replace(d, true)
+		if (d) this.restore(d)
 	}
 
 	/** Frames every node in a screen of `w`×`h` px, at most at natural size. */
@@ -176,27 +190,35 @@ export class App {
 		this.view.x = (x0 + x1) / 2
 		this.view.y = (y0 + y1) / 2
 		this.view.z = clampZoom(Math.min(1, (w - px * 2) / (x1 - x0), (h - py * 2) / (y1 - y0)))
-		this.emit()
+		this.moved()
 	}
 
 	/** Re-measures every node, e.g. once a font has loaded. */
+	/** Sizes every node to its content; true if any size changed. */
 	refit() {
-		for (let i = 0; i < this.g.nodeEnd; i++) if (this.g.alive(i)) this.fit(i)
+		let changed = false
+		for (let i = 0; i < this.g.nodeEnd; i++) if (this.g.alive(i)) changed = this.fit(i) || changed
 		this.dirty = true
+		return changed
 	}
 
+	/** Sizes a node to its content; true if its size changed. */
 	fit(i: number) {
 		const g = this.g
+		const w = g.hw[i]
 		g.hh[i] = NODE_SIZE / 2
 		g.hw[i] = Math.max(NODE_SIZE / 2, this.measure(g.title[i], g.icon[i]))
+		return g.hw[i] !== w
 	}
 
 	addNode(x: number, y: number) {
 		this.commit()
 		const i = this.g.addNode(x, y)
 		this.born.set(i, now())
+		this.wake() // a linked node it was placed on makes room
 		this.select([i])
 		this.fresh = i
+		this.emit()
 		return i
 	}
 
@@ -224,6 +246,7 @@ export class App {
 		this.tearFx(e)
 		this.g.removeLink(e)
 		this.selLinks.delete(e)
+		if (e === this.hoverLink) this.hoverLink = -1
 		this.wake()
 		this.emit()
 	}
@@ -299,19 +322,19 @@ export class App {
 		this.selLinks.clear()
 		for (const i of nodes) this.selNodes.add(i)
 		for (const e of links) this.selLinks.add(e)
-		this.emit()
+		this.emit(false)
 	}
 
 	toggleNode(i: number) {
 		this.unfresh()
 		if (!this.selNodes.delete(i)) this.selNodes.add(i)
-		this.emit()
+		this.emit(false)
 	}
 
 	toggleLink(e: number) {
 		this.unfresh()
 		if (!this.selLinks.delete(e)) this.selLinks.add(e)
-		this.emit()
+		this.emit(false)
 	}
 
 	get empty() {

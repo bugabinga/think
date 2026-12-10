@@ -146,6 +146,36 @@ test("two open tabs go quiet after an edit, and the editing tab keeps its undo",
 	expect(await page.evaluate(() => window.think.app.history.canUndo)).toBe(true)
 })
 
+test("a reload shows the layout exactly as it was left", async ({ page }) => {
+	await page.evaluate(() => {
+		const { app } = window.think
+		const ids = [0, 1, 2, 3, 4, 5].map((k) => app.addNode(k * 90, (k % 2) * 80))
+		for (let k = 1; k < ids.length; k++) app.link([ids[k]], ids[k - 1])
+	})
+	await page.waitForFunction(() => !window.think.app.awake, undefined, { timeout: 30_000 })
+	await page.waitForTimeout(600) // the settled layout is saved
+	const where = () => page.evaluate(() => window.think.app.doc().nodes.map((n) => [n[1], n[2]]))
+	const before = await where()
+	await page.reload()
+	await page.waitForFunction(() => window.think?.app.g.nodeCount === 6)
+	await page.waitForTimeout(1500)
+	expect(await where()).toEqual(before)
+})
+
+test("a tab whose view only moved still follows another tab's saves", async ({ page, context }) => {
+	await canvas(page, ["one"])
+	const other = await context.newPage()
+	await open(other)
+	await expect.poll(() => other.evaluate(() => window.think.app.g.nodeCount)).toBe(1)
+	await page.mouse.move(600, 400)
+	await page.mouse.wheel(0, 300)
+	await other.evaluate(() => {
+		const { app } = window.think
+		app.setTitle(app.addNode(200, 0), "two")
+	})
+	await expect.poll(() => page.evaluate(() => window.think.app.g.nodeCount)).toBe(2)
+})
+
 test("Delete and Escape still work after clicking a toolbar button", async ({ page }) => {
 	const [a] = await place(page, [[600, 400]])
 	const p = await at(page, a)
@@ -160,10 +190,9 @@ test("Delete and Escape still work after clicking a toolbar button", async ({ pa
 })
 
 test("the sheet follows undo of a note", async ({ page }) => {
-	const [a] = await place(page, [[600, 400]])
-	const p = await at(page, a)
-	await page.mouse.click(p.x, p.y)
-	await page.keyboard.press("Enter")
+	await place(page, [[600, 400]])
+	await page.keyboard.press("Enter") // ends naming the new node
+	await page.keyboard.press("Enter") // opens it
 	await page.locator("#sheet .md").click()
 	await page.locator("#sheet textarea").fill("my note")
 	await page.locator("#sheet .title").focus() // blur the editor

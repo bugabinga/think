@@ -190,7 +190,9 @@ func openStore(dir string, max, quota int64) (*store, error) {
 	s := &store{dir: dir, max: max, quota: quota}
 	entries, err := os.ReadDir(dir)
 	for _, e := range entries {
-		if info, err := e.Info(); err == nil && validID.MatchString(e.Name()) {
+		if strings.HasPrefix(e.Name(), ".tmp-") {
+			os.Remove(filepath.Join(dir, e.Name())) // a write cut short by a crash
+		} else if info, err := e.Info(); err == nil && validID.MatchString(e.Name()) {
 			s.used += info.Size()
 		}
 	}

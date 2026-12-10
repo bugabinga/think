@@ -16,6 +16,8 @@ export const F = {
 	Linked: 4,
 	/** Held by the pointer: physics moves it only through the drag. */
 	Pinned: 8,
+	/** Aimed at by a drag: physics leaves it where it is for now. */
+	Held: 16,
 } as const
 
 export const NODE_SIZE = 52
@@ -150,7 +152,7 @@ export class Graph {
 	/** Adds a link; returns -1 for a self link or when the pair is already linked. */
 	addLink(a: number, b: number, type: Link = Link.Group): number {
 		const k = pairKey(a, b)
-		if (a === b || this.byPair.has(k)) return -1
+		if (a === b || this.byPair.has(k) || !this.alive(a) || !this.alive(b)) return -1
 		const e = this.freeLinks.pop() ?? this.linkEnd++
 		while (e >= this.linkCapacity) this.growLinks(this.linkCapacity * 2)
 		this.a[e] = a

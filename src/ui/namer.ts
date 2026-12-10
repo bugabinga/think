@@ -3,11 +3,16 @@ import { LIMITS } from "../core/doc"
 import type { Renderer } from "../view/render"
 import { h } from "./dom"
 
-/** Keys that mean nothing in an empty name: they end naming and act on the canvas (pan, delete, undo...). */
+/**
+ * Keys that mean nothing in an empty name: they end naming and act on the canvas (pan, delete, undo...).
+ * Not when held: Backspace held to clear the name must not go on to delete the node.
+ */
 const passes = (e: KeyboardEvent) =>
-	e.metaKey || e.ctrlKey
-		? /^[zya]$/i.test(e.key)
-		: e.key === " " || /^(Delete|Backspace|Home|Arrow)/.test(e.key)
+	e.repeat
+		? false
+		: e.metaKey || e.ctrlKey
+			? /^[zya]$/i.test(e.key)
+			: e.key === " " || /^(Delete|Backspace|Home|Arrow)/.test(e.key)
 
 /**
  * Names a node in place: an input laid over its label, so the canvas neither moves nor is covered while
