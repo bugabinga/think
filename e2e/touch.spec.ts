@@ -28,3 +28,18 @@ test("touch: tap places, long-press selects, two fingers pinch-zoom", async ({ p
 	expect((await state(page)).nodes).toHaveLength(2)
 	expect(errors).toEqual([])
 })
+
+test("messages fit the phone screen and leave the corner buttons free", async ({ page }) => {
+	await open(page)
+	await page.evaluate(() => {
+		document.getElementById("banner")?.removeAttribute("hidden")
+	})
+	const banner = await page.locator("#banner").boundingBox()
+	const share = await page.locator("#share").boundingBox()
+	const width = page.viewportSize()?.width ?? 0
+	if (!banner || !share) throw new Error("not laid out")
+	expect(banner.x).toBeGreaterThanOrEqual(0)
+	expect(banner.x + banner.width).toBeLessThanOrEqual(width)
+	expect(banner.y).toBeGreaterThanOrEqual(share.y + share.height)
+	await expect(page.getByRole("button", { name: "Keep as mine" })).toBeInViewport()
+})

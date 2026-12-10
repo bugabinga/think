@@ -13,6 +13,9 @@ export const emoji: IconSource = {
 			const lib = m.default as Record<string, string[]>
 			data = Object.entries(lib).map(([e, words]) => [e, words.join(" ").replaceAll("_", " ")])
 		})
+		loading.catch(() => {
+			loading = undefined // failed (offline): try again next time
+		})
 		return loading
 	},
 	search(query, limit) {

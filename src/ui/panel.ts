@@ -66,12 +66,12 @@ export function renderPanel(el: HTMLElement, app: App, pal: Palette, openNotes: 
 		if (depends) parts.push(iconButton(FLIP, "Flip direction", () => app.flip()))
 	}
 	if (N.size === 1) parts.push(iconButton(NOTES, "Notes", openNotes, { title: "Notes (Enter)" }))
-	const del = iconButton(TRASH, "Delete", () => app.deleteSelection(), {
-		class: "tool danger",
-		title: "Delete (Del)",
-	})
-	del.firstElementChild?.setAttribute("class", "sq")
-	parts.push(del)
+	parts.push(
+		iconButton(TRASH, "Delete", () => app.deleteSelection(), {
+			class: "tool danger sq",
+			title: "Delete (Del)",
+		}),
+	)
 
 	const focused = el.contains(document.activeElement)
 		? document.activeElement?.getAttribute("aria-label")

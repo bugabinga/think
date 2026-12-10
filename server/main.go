@@ -5,7 +5,7 @@
 //	THINK_ADDR       listen address (default :8080)
 //	THINK_DATA       directory for shared snapshots (default ./data)
 //	THINK_MAX_SHARE  largest accepted snapshot in bytes (default 2 MiB)
-//	THINK_MAX_STORE  total bytes of snapshots kept; beyond it sharing answers 507 (default 1 GiB)
+//	THINK_MAX_STORE  total bytes of snapshots kept; the oldest go first when full (default 1 GiB)
 //	THINK_CLIENT_IP  header a trusted reverse proxy puts the client address in, e.g. X-Forwarded-For;
 //	                 rate limits are per client only when this is set or there is no proxy
 package main
@@ -32,6 +32,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -209,13 +210,16 @@ func (s *store) put(r io.Reader) (string, error) {
 	sum := sha256.Sum256(b)
 	id := base64.RawURLEncoding.EncodeToString(sum[:12])
 	dst := filepath.Join(s.dir, id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if _, err := os.Stat(dst); err == nil {
 		return id, nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.used+int64(len(b)) > s.quota {
+	if int64(len(b)) > s.quota {
 		return "", errFull
+	}
+	if s.used+int64(len(b)) > s.quota {
+		s.evict(int64(len(b)))
 	}
 	tmp, err := os.CreateTemp(s.dir, ".tmp-*")
 	if err != nil {
@@ -236,9 +240,36 @@ func (s *store) put(r io.Reader) (string, error) {
 	return id, nil
 }
 
+// evict removes the oldest snapshots until `need` more bytes fit. Their links stop working.
+func (s *store) evict(need int64) {
+	entries, _ := os.ReadDir(s.dir)
+	type file struct {
+		name string
+		size int64
+		mod  time.Time
+	}
+	files := make([]file, 0, len(entries))
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && validID.MatchString(e.Name()) {
+			files = append(files, file{e.Name(), info.Size(), info.ModTime()})
+		}
+	}
+	slices.SortFunc(files, func(a, b file) int { return a.mod.Compare(b.mod) })
+	for _, f := range files {
+		if s.used+need <= s.quota {
+			return
+		}
+		if os.Remove(filepath.Join(s.dir, f.name)) == nil {
+			s.used -= f.size
+		}
+	}
+}
+
+// snapshot reports whether b is exactly one raw-deflate stream of canvas JSON, nothing after it.
 func snapshot(b []byte) bool {
-	j, err := io.ReadAll(io.LimitReader(flate.NewReader(bytes.NewReader(b)), maxInflated+1))
-	return err == nil && len(j) <= maxInflated && bytes.HasPrefix(j, []byte(`{"v":1,`)) && json.Valid(j)
+	r := bytes.NewReader(b) // an io.ByteReader: flate reads no further than its stream
+	j, err := io.ReadAll(io.LimitReader(flate.NewReader(r), maxInflated+1))
+	return err == nil && r.Len() == 0 && len(j) <= maxInflated && bytes.HasPrefix(j, []byte(`{"v":1,`)) && json.Valid(j)
 }
 
 func (s *store) get(id string) ([]byte, error) {
@@ -282,7 +313,8 @@ func (l *limiter) client(r *http.Request) string {
 	if host, _, err := net.SplitHostPort(addr); err == nil {
 		addr = host
 	}
-	if v := r.Header.Get(l.header); l.header != "" && v != "" {
+	// every line of the header: a proxy may add its own line instead of appending to the client's
+	if v := strings.Join(r.Header.Values(l.header), ","); l.header != "" && v != "" {
 		addr = strings.TrimSpace(v[strings.LastIndexByte(v, ',')+1:])
 	}
 	if ip, err := netip.ParseAddr(addr); err == nil && ip.Is6() && !ip.Is4In6() {

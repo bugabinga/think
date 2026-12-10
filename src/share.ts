@@ -42,6 +42,11 @@ export function unpack(bytes: Uint8Array): Doc | null {
 	}
 }
 
+/** A failure with a message meant for the person sharing. */
+export class ShareError extends Error {
+	override name = "ShareError"
+}
+
 /** A link to a snapshot of the canvas: inline when small, else stored by the server. */
 export async function shareLink(doc: Doc): Promise<string> {
 	const bytes = pack(doc)
@@ -54,7 +59,7 @@ export async function shareLink(doc: Doc): Promise<string> {
 		headers: { "Content-Type": "application/octet-stream" },
 	})
 	if (!res.ok)
-		throw new Error(
+		throw new ShareError(
 			res.status === 413 ? "This canvas is too large to share." : "Sharing is not available here.",
 		)
 	return base + STORED + (await res.text())

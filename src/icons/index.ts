@@ -67,5 +67,5 @@ export function drawIcon(
 	color: string,
 ) {
 	const [src, name] = split(ref)
-	if (src && !src.draw(ctx, name, x, y, size, color)) src.load().then(() => onLoad())
+	if (src && !src.draw(ctx, name, x, y, size, color)) src.load().then(onLoad, () => {}) // offline: no icon
 }

@@ -23,7 +23,7 @@
 		<div class="corner bl">
 			<button type="button" id="help-btn" aria-label="Gestures" title="Gestures"></button>
 		</div>
-		<div id="help" class="card" hidden>
+		<div id="help" class="card glass" hidden>
 			<b>Gestures</b>
 			<dl>
 				<dt>Tap empty</dt><dd>New node (if something is selected, the first tap clears it)</dd>
@@ -40,15 +40,15 @@
 				<dt>Keys</dt><dd>Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z, Del, Esc, Ctrl/Cmd+A</dd>
 			</dl>
 		</div>
-		<div id="panel" class="panel" role="toolbar" aria-label="Selection"></div>
-		<aside id="sheet" class="sheet" hidden aria-label="Node"></aside>
-		<div id="trash" class="trash" aria-hidden="true"></div>
+		<div id="panel" class="panel glass" role="toolbar" aria-label="Selection"></div>
+		<aside id="sheet" class="sheet glass" hidden aria-label="Node"></aside>
+		<div id="trash" class="trash glass" aria-hidden="true"></div>
 		<div id="banner" class="banner glass" role="status" hidden>
 			<span>Viewing a shared canvas</span>
 			<button type="button" id="keep" class="act">Keep as mine</button>
 			<button type="button" id="back" class="act">Back to mine</button>
 		</div>
-		<div id="toast" class="toast" role="status" aria-live="polite"></div>
+		<div id="toast" class="toast glass" role="status" aria-live="polite"></div>
 		<script type="module" src="/src/main.ts"></script>
 	</body>
 </html>

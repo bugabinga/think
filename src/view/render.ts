@@ -53,6 +53,12 @@ export class Renderer {
 		this.setPalette(pal)
 	}
 
+	/** Forgets measured titles, e.g. once a font has loaded. */
+	remeasure() {
+		this.labels = []
+		this.app.dirty = true
+	}
+
 	setPalette(p: Palette) {
 		this.pal = p
 		const hh = NODE_SIZE / 2

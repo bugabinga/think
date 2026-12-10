@@ -19,6 +19,10 @@ export const now = () => performance.now()
  * Application state and every command that changes it. Input and UI call commands; the renderer reads state.
  * Each command records undo history, wakes the simulation and notifies listeners.
  */
+/** At most `max` UTF-16 units, never ending in half a surrogate pair. */
+const clip = (s: string, max: number) =>
+	s.length <= max ? s : s.slice(0, max).replace(/[\uD800-\uDBFF]$/, "")
+
 export class App {
 	readonly g = new Graph()
 	readonly sim: Simulation
@@ -44,6 +48,8 @@ export class App {
 	awake = false
 	/** Something visible changed: draw a frame. */
 	dirty = true
+	/** Content, view or layout changed since the last save. */
+	unsaved = false
 
 	private listeners = new Set<() => void>()
 	private editKey = ""
@@ -81,6 +87,7 @@ export class App {
 
 	emit() {
 		this.dirty = true
+		this.unsaved = true
 		for (const f of this.listeners) f()
 	}
 
@@ -94,15 +101,15 @@ export class App {
 		return toDoc(this.g, this.view)
 	}
 
-	/**
-	 * Records the current state for undo, before a change. Calls with the same `coalesce` key in a row
-	 * record once, so typing a title is one undo step.
-	 */
 	/** Ends a coalescing edit: the next change is its own undo step. */
 	seal() {
 		this.editKey = ""
 	}
 
+	/**
+	 * Records the current state for undo, before a change. Calls with the same `coalesce` key in a row
+	 * record once, so typing a title is one undo step.
+	 */
 	commit(coalesce = "") {
 		if (coalesce && coalesce === this.editKey) return
 		this.editKey = coalesce
@@ -115,7 +122,7 @@ export class App {
 	 */
 	replace(doc: Doc, undoing = false) {
 		load(this.g, doc)
-		for (let i = 0; i < this.g.nodeEnd; i++) if (this.g.alive(i)) this.fit(i)
+		this.refit()
 		if (doc.view && !undoing) Object.assign(this.view, doc.view)
 		for (const i of this.selNodes) if (!undoing || !this.g.alive(i)) this.selNodes.delete(i)
 		this.selLinks.clear()
@@ -141,6 +148,12 @@ export class App {
 	}
 
 	/** Sizes a node to its content. */
+	/** Re-measures every node, e.g. once a font has loaded. */
+	refit() {
+		for (let i = 0; i < this.g.nodeEnd; i++) if (this.g.alive(i)) this.fit(i)
+		this.dirty = true
+	}
+
 	fit(i: number) {
 		const g = this.g
 		g.hh[i] = NODE_SIZE / 2
@@ -221,7 +234,7 @@ export class App {
 
 	setTitle(i: number, title: string) {
 		this.commit(`title:${i}`)
-		this.g.title[i] = title.slice(0, LIMITS.title)
+		this.g.title[i] = clip(title, LIMITS.title)
 		this.fit(i)
 		this.wake()
 		this.emit()
@@ -237,7 +250,7 @@ export class App {
 
 	setNote(i: number, note: string) {
 		this.commit(`note:${i}`)
-		this.g.note[i] = note.slice(0, LIMITS.note)
+		this.g.note[i] = clip(note, LIMITS.note)
 		this.emit()
 	}
 

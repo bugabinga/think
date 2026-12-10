@@ -4,6 +4,7 @@ import type { Palette } from "./theme"
 
 /** Offscreen buffers at 1/4, 1/8 and 1/16 of the screen. */
 const buffers = [0, 1, 2].map(() => document.createElement("canvas"))
+const contexts = buffers.map((b) => b.getContext("2d") as CanvasRenderingContext2D)
 
 /**
  * Soft clouds behind groups. Each group's union shape is filled opaque at 1/4 resolution, blurred by
@@ -29,7 +30,7 @@ export function drawClouds(
 			b.height = sizes[i][1]
 		}
 	})
-	const [c0, c1, c2] = buffers.map((b) => b.getContext("2d") as CanvasRenderingContext2D)
+	const [c0, c1, c2] = contexts
 	const pass = (dst: CanvasRenderingContext2D, src: HTMLCanvasElement, w: number, h: number) => {
 		dst.setTransform(1, 0, 0, 1, 0, 0)
 		dst.clearRect(0, 0, dst.canvas.width, dst.canvas.height)

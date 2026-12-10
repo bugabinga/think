@@ -51,6 +51,9 @@ export const lucide: IconSource = {
 			icons = new Map()
 			for (const [name, nodes] of Object.entries(m.icons)) icons.set(kebab(name), nodes as unknown as Node[])
 		})
+		loading.catch(() => {
+			loading = undefined // failed (offline): try again next time
+		})
 		return loading
 	},
 	search(query, limit) {

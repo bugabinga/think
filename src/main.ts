@@ -46,11 +46,6 @@ if (import.meta.env.DEV) {
 	tunePanel(tune, app)
 	$("help-btn").after(iconButton(TUNE, "Physics tuning", () => toggleCard(tune), { class: "" }))
 }
-for (const c of cards) c.classList.add("glass")
-panel.classList.add("glass")
-$("sheet").classList.add("glass")
-$("trash").classList.add("glass")
-$("toast").classList.add("glass")
 renderer.canvas.addEventListener("pointerdown", () => {
 	for (const c of cards) c.hidden = true
 })
@@ -84,6 +79,12 @@ app.listen(() => {
 onThemeChange(() => {
 	renderer.setPalette(palette())
 	app.emit()
+})
+// a title in a script whose font subset arrives later was measured in a fallback font
+document.fonts.addEventListener("loadingdone", () => {
+	renderer.remeasure()
+	app.refit()
+	app.wake() // wider nodes may now overlap
 })
 whenIconsLoad(() => {
 	app.dirty = true
@@ -120,6 +121,7 @@ function frame(t: number) {
 				app.awake = false
 				app.g.vx.fill(0)
 				app.g.vy.fill(0)
+				app.unsaved = true // the layout settled somewhere new
 				session.save()
 			}
 		} else if (n) still = 0

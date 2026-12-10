@@ -67,13 +67,16 @@ docker run -d -p 8080:8080 -v think-data:/data think:latest
 The server is Go standard library only: it serves the app (gzip, ETag, strict CSP) and stores shared
 snapshots that are too big for a URL, content-addressed, in `/data`.
 
-| Env               | Default                       |                           |
-| ----------------- | ----------------------------- | ------------------------- |
-| `THINK_ADDR`      | `:8080`                       | listen address            |
-| `THINK_DATA`      | `data` (`/data` in the image) | snapshot directory        |
-| `THINK_MAX_SHARE` | `2097152`                     | largest snapshot in bytes |
+| Env               | Default                       |                                                                      |
+| ----------------- | ----------------------------- | -------------------------------------------------------------------- |
+| `THINK_ADDR`      | `:8080`                       | listen address                                                       |
+| `THINK_DATA`      | `data` (`/data` in the image) | snapshot directory                                                   |
+| `THINK_MAX_SHARE` | `2097152`                     | largest snapshot in bytes                                            |
+| `THINK_MAX_STORE` | `1073741824`                  | total snapshot bytes; the oldest are dropped beyond it               |
+| `THINK_CLIENT_IP` | unset                         | header your proxy puts the client address in, e.g. `X-Forwarded-For` |
 
-The image is distroless, runs as non-root and has a health check. Put it behind a TLS proxy.
+The image is distroless, runs as non-root and has a health check. Put it behind a TLS proxy and set
+`THINK_CLIENT_IP`, so share rate limits apply per client rather than to the proxy.
 
 ## Layout
 

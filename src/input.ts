@@ -474,7 +474,8 @@ export class Input {
 			v.x += ev.deltaX / v.z
 			v.y += ev.deltaY / v.z
 		}
-		app.dirty = true // the view is not content: no emit, it is saved with the next change or on leaving
+		// the view is not content: no emit (no UI to update), just a frame and a save later
+		app.dirty = app.unsaved = true
 	}
 
 	private key(ev: KeyboardEvent) {
@@ -482,8 +483,9 @@ export class Input {
 		if (t?.closest?.("input,textarea,[contenteditable]")) return
 		const app = this.app
 		const mod = ev.metaKey || ev.ctrlKey
-		// focus on a control or in the sheet: its keys are its own, only undo/redo stay global
-		if (!mod && t?.closest?.("button,a,[tabindex],.sheet")) return
+		// in the sheet only undo/redo are global; a focused control keeps the keys that activate it
+		if (!mod && t?.closest?.(".sheet")) return
+		if ((ev.key === " " || ev.key === "Enter") && t?.closest?.("button,a,[tabindex]")) return
 		const k = ev.key.toLowerCase()
 		if (ev.code === "Space") {
 			ev.preventDefault()

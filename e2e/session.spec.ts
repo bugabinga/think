@@ -1,0 +1,112 @@
+import { type BrowserContext, expect, type Page, test } from "@playwright/test"
+import { at, open, place } from "./helpers"
+
+/** Titles of the canvas stored in this origin's IndexedDB. */
+const stored = (page: Page) =>
+	page.evaluate(
+		() =>
+			new Promise<string[]>((done) => {
+				const req = indexedDB.open("keyval-store")
+				req.onsuccess = () => {
+					const get = req.result.transaction("keyval").objectStore("keyval").get("think-doc")
+					get.onsuccess = () => done((get.result?.nodes ?? []).map((n: unknown[]) => n[5] ?? ""))
+				}
+			}),
+	)
+
+/** Own canvas of titled nodes, saved. */
+async function canvas(page: Page, titles: string[]) {
+	await page.evaluate((titles) => {
+		const { app } = window.think
+		titles.forEach((t, i) => {
+			app.setTitle(app.addNode(i * 120, 0), t)
+		})
+		app.select([])
+	}, titles)
+	await expect.poll(() => stored(page)).toEqual(titles)
+}
+
+/** A share link to a canvas made in a separate browser context. */
+async function shareOf(context: BrowserContext, titles: string[]) {
+	const other = await context.browser()?.newContext({ permissions: ["clipboard-read", "clipboard-write"] })
+	if (!other) throw new Error("no browser")
+	const page = await other.newPage()
+	await open(page)
+	await canvas(page, titles)
+	await page.locator("#share").click()
+	await expect(page.locator("#toast")).toContainText("Link copied")
+	const url = await page.evaluate(() => navigator.clipboard.readText())
+	await other.close()
+	return new URL(url).hash
+}
+
+let errors: string[]
+test.beforeEach(async ({ page }) => {
+	errors = await open(page)
+})
+test.afterEach(() => expect(errors).toEqual([]))
+
+test("leaving and re-entering a share quickly never saves it as your own", async ({ page, context }) => {
+	await canvas(page, ["mine", "also mine"])
+	const hash = await shareOf(context, ["SHARED"])
+	await page.evaluate((h) => {
+		location.hash = h
+	}, hash)
+	await expect(page.locator("#banner")).toBeVisible()
+	await page.evaluate((h) => {
+		location.hash = ""
+		setTimeout(() => {
+			location.hash = h
+		}, 0)
+	}, hash)
+	await page.waitForTimeout(800)
+	await expect(page.locator("#banner")).toBeVisible()
+	expect(await page.evaluate(() => window.think.app.g.title[0])).toBe("SHARED")
+	expect(await stored(page)).toEqual(["mine", "also mine"])
+})
+
+test("a tab that changed nothing does not overwrite another tab's work", async ({ page, context }) => {
+	await canvas(page, ["one"])
+	const other = await context.newPage()
+	await open(other)
+	await expect.poll(() => other.evaluate(() => window.think.app.g.nodeCount)).toBe(1)
+	await other.evaluate(() => {
+		const { app } = window.think
+		app.setTitle(app.addNode(200, 0), "two")
+	})
+	await expect.poll(() => stored(page)).toEqual(["one", "two"])
+	// the first tab goes to the background: it must not save its stale canvas
+	await page.evaluate(() => {
+		Object.defineProperty(document, "hidden", { value: true, configurable: true })
+		document.dispatchEvent(new Event("visibilitychange"))
+		dispatchEvent(new Event("pagehide"))
+	})
+	await page.waitForTimeout(300)
+	expect(await stored(page)).toEqual(["one", "two"])
+})
+
+test("Delete and Escape still work after clicking a toolbar button", async ({ page }) => {
+	const [a] = await place(page, [[600, 400]])
+	const p = await at(page, a)
+	await page.mouse.click(p.x, p.y)
+	await page.getByRole("button", { name: "Accent" }).click()
+	await page.keyboard.press("Escape")
+	expect(await page.evaluate(() => window.think.app.selNodes.size)).toBe(0)
+	await page.mouse.click(p.x, p.y)
+	await page.getByRole("button", { name: "Accent" }).click()
+	await page.keyboard.press("Delete")
+	await expect.poll(() => page.evaluate(() => window.think.app.g.nodeCount)).toBe(0)
+})
+
+test("the sheet follows undo of a note", async ({ page }) => {
+	const [a] = await place(page, [[600, 400]])
+	const p = await at(page, a)
+	await page.mouse.click(p.x, p.y)
+	await page.keyboard.press("Enter")
+	await page.locator("#sheet .md").click()
+	await page.locator("#sheet textarea").fill("my note")
+	await page.locator("#sheet .title").focus() // blur the editor
+	await expect(page.locator("#sheet .md")).toContainText("my note")
+	await page.getByRole("button", { name: "Undo" }).click()
+	await expect(page.locator("#sheet .md")).not.toContainText("my note")
+})

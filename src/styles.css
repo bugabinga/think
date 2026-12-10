@@ -141,9 +141,11 @@ svg {
 	bottom: max(16px, env(safe-area-inset-bottom));
 	transform: translate(-50%, 16px);
 	opacity: 0;
+	visibility: hidden; /* out of the tab order while hidden */
 	pointer-events: none;
 	transition:
 		opacity 0.16s,
+		visibility 0.16s,
 		transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1);
 	display: flex;
 	flex-wrap: wrap;
@@ -162,6 +164,7 @@ svg {
 }
 .panel.show {
 	opacity: 1;
+	visibility: visible;
 	transform: translate(-50%, 0);
 	pointer-events: auto;
 }
@@ -219,7 +222,7 @@ svg {
 	width: 28px;
 	height: 12px;
 }
-.tool .sq {
+.sq svg {
 	width: 18px;
 	height: 18px;
 }
@@ -515,20 +518,33 @@ svg {
 	border-top: 1px solid var(--line);
 }
 
-.toast {
+/* messages at the top: a share banner, toasts below it; on phones, below the corner buttons */
+.toast,
+.banner {
+	--top: max(14px, env(safe-area-inset-top));
 	position: fixed;
 	z-index: 4;
 	left: 50%;
-	top: max(14px, env(safe-area-inset-top));
-	transform: translate(-50%, -8px);
+	top: var(--top);
+	max-width: calc(100vw - 20px);
+	width: max-content;
+	text-align: center;
 	padding: 8px 14px;
 	border-radius: 18px;
+}
+@media (max-width: 640px) {
+	.toast,
+	.banner {
+		--top: calc(max(14px, env(safe-area-inset-top)) + 52px);
+	}
+}
+.toast {
+	transform: translate(-50%, -8px);
 	opacity: 0;
 	pointer-events: none;
 	transition:
 		opacity 0.2s,
 		transform 0.2s;
-	white-space: nowrap;
 }
 .toast.show {
 	opacity: 1;
@@ -536,17 +552,10 @@ svg {
 	pointer-events: auto;
 }
 .banner {
-	position: fixed;
-	z-index: 4;
-	left: 50%;
-	top: max(14px, env(safe-area-inset-top));
 	transform: translateX(-50%);
-	padding: 8px 14px;
-	border-radius: 18px;
-	white-space: nowrap;
 }
 body:has(.banner:not([hidden])) .toast {
-	top: calc(max(14px, env(safe-area-inset-top)) + 48px);
+	top: calc(var(--top) + 52px);
 }
 .act {
 	margin-left: 10px;

@@ -14,60 +14,83 @@ const sharing = () => import("./share")
  * Where the canvas comes from and goes to. Your own canvas lives in IndexedDB; a share link in the URL
  * shows a snapshot instead, never saved over yours until you keep it. Leaving the link (back, or
  * clearing the hash) returns to your own.
+ *
+ * Every step that awaits is tagged: only the newest may apply its result, so quick back and forward
+ * can never save a shared canvas as your own. Only a tab that changed something saves, so a stale
+ * tab in the background does not overwrite newer work from another.
  */
 export function startSession(app: App) {
 	let writable = false // false until loaded, and for good if the stored canvas could not be set aside
 	let viewing = false
-	let latest = 0 // only the newest URL change may apply its result
+	let latest = 0
 	const banner = $("banner")
 
 	const save = () => {
-		if (writable && !viewing) saveLocal(app.doc())
+		if (!writable || viewing || !app.unsaved) return
+		app.unsaved = false
+		saveLocal(app.doc())
 	}
-	const show = (doc: Doc) => {
+	const show = (doc: Doc, shared: boolean) => {
+		viewing = shared
+		banner.hidden = !shared
 		app.replace(doc)
 		app.history.clear()
 		app.emit()
+		app.unsaved = false // just loaded: nothing of this tab's to save yet
 	}
 	const clearHash = () => history.replaceState(null, "", location.pathname + location.search)
-	const setViewing = (v: boolean) => {
-		viewing = v
-		banner.hidden = !v
+	/** Loads your own canvas; undefined if this step was overtaken by a newer one. */
+	const own = async () => {
+		const run = ++latest
+		const stored = await loadLocal()
+		return run === latest ? { stored } : undefined
 	}
-	const restore = async () => {
-		setViewing(false)
-		const own = await loadLocal()
-		show(typeof own === "object" && own ? own : EMPTY)
+	const home = async () => {
+		const got = await own()
+		if (got) show(typeof got.stored === "object" && got.stored ? got.stored : EMPTY, false)
 	}
 
 	async function follow() {
-		const run = ++latest
 		if (!isShareLink(location.hash)) {
-			if (viewing) await restore()
+			if (viewing) await home()
 			return
 		}
+		save()
+		const run = ++latest
 		const doc = await (await sharing()).readShareLink(location.hash)
 		if (run !== latest) return
-		if (!doc) {
-			clearHash()
-			toast("This share link is broken or has expired.")
-			if (viewing) await restore()
-			return
-		}
-		save()
-		setViewing(true)
-		show(doc)
+		if (doc) return show(doc, true)
+		clearHash()
+		toast("This share link is broken or no longer available.")
+		if (viewing) await home()
 	}
 
-	$("keep").onclick = () => {
+	$("keep").onclick = async () => {
+		const got = await own()
+		if (!got || !viewing) return
+		const previous = got.stored
 		clearHash()
-		setViewing(false)
+		viewing = false
+		banner.hidden = true
+		app.unsaved = true
 		save()
-		toast(writable ? "Kept. It replaced your previous canvas." : "Kept here, but it cannot be saved.")
+		if (!writable) return toast("Kept here, but it cannot be saved.")
+		if (typeof previous === "object" && previous)
+			toast("Kept. It replaced your previous canvas.", [
+				[
+					"Undo",
+					() => {
+						show(previous, false)
+						app.unsaved = true
+						save()
+					},
+				],
+				["OK", () => {}],
+			])
 	}
 	$("back").onclick = () => {
 		clearHash()
-		restore()
+		home()
 	}
 	$("share").onclick = () => {
 		const doc = app.doc()
@@ -86,41 +109,44 @@ export function startSession(app: App) {
 	return {
 		save,
 		async start() {
-			const own = await loadLocal()
-			if (own === "locked")
+			const stored = (await own())?.stored
+			if (stored === "locked")
 				toast("Your saved canvas could not be read. It is left untouched; changes here are not saved.", [
 					["OK", () => {}],
 				])
-			else if (own === "unreadable")
+			else if (stored === "unreadable")
 				toast("Your saved canvas could not be read. It was set aside; starting fresh.", [["OK", () => {}]])
-			else if (own) show(own)
-			writable = own !== "locked"
+			else if (stored) show(stored, false)
+			writable = stored !== "locked"
 			await follow()
 			app.emit()
+			app.unsaved = false
 		},
 	}
 }
 
 /**
- * Copies a link that is still being made. Safari only allows clipboard writes during the click, so the
- * pending text is handed over at once where ClipboardItem accepts promises.
+ * Copies a link that is still being made. Safari allows clipboard writes only during the click, so the
+ * pending text goes to the clipboard at once as a ClipboardItem. Failing that, the system share sheet.
  */
 async function copy(url: Promise<string>) {
 	try {
-		if (typeof ClipboardItem !== "undefined" && ClipboardItem.supports?.("text/plain")) {
-			const blob = url.then((u) => new Blob([u], { type: "text/plain" }))
-			await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })])
-		} else await navigator.clipboard.writeText(await url)
-		toast("Link copied")
-	} catch (e) {
-		const made = await url.then(
-			(link) => ({ link }),
-			(error: unknown) => ({ error }),
-		)
-		if ("link" in made && navigator.share) navigator.share({ url: made.link }).catch(() => {})
+		if (typeof ClipboardItem === "undefined") await navigator.clipboard.writeText(await url)
 		else {
-			const err = "error" in made ? made.error : e
-			toast(err instanceof Error && err.message.endsWith(".") ? err.message : "Could not copy the link.")
+			const text = url.then((u) => new Blob([u], { type: "text/plain" }))
+			await navigator.clipboard.write([new ClipboardItem({ "text/plain": text })])
 		}
+		return toast("Link copied")
+	} catch {}
+	try {
+		await navigator.share({ url: await url })
+	} catch (e) {
+		const reason = await url.then(
+			() => e,
+			(err: unknown) => err,
+		)
+		const named = reason instanceof Error && reason.name === "ShareError"
+		if (!(reason instanceof Error && reason.name === "AbortError"))
+			toast(named ? reason.message : "Could not copy the link.")
 	}
 }

@@ -88,6 +88,7 @@ func TestShareRejects(t *testing.T) {
 		{strings.NewReader(""), 400},
 		{strings.NewReader("plain text, not deflate"), 400},
 		{bytes.NewReader(notJSON), 400},
+		{io.MultiReader(snap("ok"), strings.NewReader("<script>trailing payload")), 400},
 		{snap(strings.Repeat("x", 4096) + "\u0000" + strings.Repeat("yz", 2000)), 413},
 	} {
 		if res, msg := do(t, "POST", ts.URL+"/api/shares", c.body); res.StatusCode != c.code {
@@ -149,16 +150,22 @@ func TestStatic(t *testing.T) {
 	}
 }
 
-func TestShareQuota(t *testing.T) {
+func TestShareEvictsOldest(t *testing.T) {
 	one, _ := io.ReadAll(snap("0"))
 	ts := serverWith(t, 1024, int64(len(one))*2, 100, "")
-	codes := []int{}
+	ids := []string{}
 	for i := range 3 {
-		res, _ := do(t, "POST", ts.URL+"/api/shares", snap(strconv.Itoa(i)))
-		codes = append(codes, res.StatusCode)
+		res, id := do(t, "POST", ts.URL+"/api/shares", snap(strconv.Itoa(i)))
+		if res.StatusCode != 201 {
+			t.Fatalf("share %d: %d", i, res.StatusCode)
+		}
+		ids = append(ids, string(id))
+		time.Sleep(10 * time.Millisecond) // distinct modification times
 	}
-	if codes[0] != 201 || codes[1] != 201 || codes[2] != http.StatusInsufficientStorage {
-		t.Fatalf("codes %v", codes)
+	for i, want := range []int{404, 200, 200} {
+		if res, _ := do(t, "GET", ts.URL+"/api/shares/"+ids[i], nil); res.StatusCode != want {
+			t.Errorf("share %d: got %d, want %d", i, res.StatusCode, want)
+		}
 	}
 }
 
@@ -181,6 +188,11 @@ func TestClientIP(t *testing.T) {
 		if got := l.client(req(c.remote, c.fwd)); got != c.want {
 			t.Errorf("%s %q: got %s, want %s", c.remote, c.fwd, got, c.want)
 		}
+	}
+	two := req("10.0.0.1:5", "6.6.6.6")
+	two.Header.Add("X-Forwarded-For", "1.2.3.4") // the proxy's own line comes last
+	if got := l.client(two); got != "1.2.3.4" {
+		t.Errorf("two header lines: got %s", got)
 	}
 	if (&limiter{}).client(req("10.0.0.1:5", "1.2.3.4")) != "10.0.0.1" {
 		t.Error("forwarded header trusted without configuration")

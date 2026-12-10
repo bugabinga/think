@@ -26,6 +26,8 @@ export class Sheet {
 	open = false
 	private node = -1
 	private editing = false
+	/** Icon and note the sheet was built with. */
+	private content = ""
 	private picking = false
 	private source: IconSource = SOURCES[0]
 	private query = ""
@@ -71,9 +73,17 @@ export class Sheet {
 			this.node = -1
 			return
 		}
+		// rebuild for another node, or when icon or note changed under it (undo, redo); never mid-edit
+		const content = `${g.icon[i]}\0${g.note[i]}`
 		if (i !== this.node) {
 			this.node = i
 			this.editing = this.picking = false
+			this.content = content
+			this.build()
+		} else if (this.editing || this.picking)
+			this.content = content // the sheet's own edit
+		else if (content !== this.content) {
+			this.content = content
 			this.build()
 		} else {
 			const t = this.el.querySelector<HTMLInputElement>(".title")
@@ -188,7 +198,7 @@ export class Sheet {
 				"None",
 			),
 		)
-		this.source.load().then(fill)
+		this.source.load().then(fill, () => grid.replaceChildren("Icons are unavailable offline."))
 		queueMicrotask(() => search.focus())
 		return h("div", { class: "picker" }, tabs, search, grid)
 	}
