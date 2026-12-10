@@ -33,8 +33,10 @@ export function startSession(app: App) {
 	let unkept = false
 	const save = async () => {
 		if (!writable || viewing || !(app.unsaved || app.viewMoved)) return
+		const content = app.unsaved
 		app.unsaved = app.viewMoved = false
-		if (await saveLocal(app.doc())) tabs.postMessage("saved")
+		// other tabs follow content; a view of this tab's own is nothing for them to reload
+		if (await saveLocal(app.doc())) content && tabs.postMessage("saved")
 		else if (!unkept) {
 			unkept = true // said once: every later save fails the same way
 			toast(

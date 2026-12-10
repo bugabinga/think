@@ -1,5 +1,5 @@
 import { type App, now } from "./app"
-import { clampZoom } from "./core/doc"
+import { clampZoom, LIMITS } from "./core/doc"
 import { F, type Graph } from "./core/graph"
 import { type Dir, freeSpot, reveal, step } from "./nav"
 import { speed, type Trail } from "./speed"
@@ -25,7 +25,7 @@ function toSegment(px: number, py: number, ax: number, ay: number, bx: number, b
 }
 
 /** Distance from a point to a node's outline (negative inside). Nodes are stadiums: circles stretched wide. */
-export function toNode(g: Graph, i: number, x: number, y: number) {
+function toNode(g: Graph, i: number, x: number, y: number) {
 	const flat = g.hw[i] - g.hh[i]
 	return toSegment(x, y, g.x[i] - flat, g.y[i], g.x[i] + flat, g.y[i]) - g.hh[i]
 }
@@ -44,7 +44,7 @@ const cross = (ax: number, ay: number, bx: number, by: number, cx: number, cy: n
 	(bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
 
 /** Whether segment 1-2 crosses or touches segment 3-4 (collinear overlap ignored). */
-export function segmentsMeet(
+function segmentsMeet(
 	x1: number,
 	y1: number,
 	x2: number,
@@ -324,9 +324,16 @@ export class Input {
 		else if ((app.selNodes.size || app.selLinks.size) && !app.selNodes.has(app.fresh)) app.select([])
 		else {
 			const w = this.r.toWorld(pr.sx, pr.sy)
-			const i = app.addNode(w.x, w.y)
-			if (!pr.touch) this.onName(i) // on touch that would raise the keyboard at every tap
+			const i = this.place(w.x, w.y)
+			if (i >= 0 && !pr.touch) this.onName(i) // on touch that would raise the keyboard at every tap
 		}
+	}
+
+	/** A new node, or a word on why there is none. */
+	private place(x: number, y: number) {
+		const i = this.app.addNode(x, y)
+		if (i < 0) toast(`This canvas is full: ${LIMITS.nodes.toLocaleString()} ideas at most.`)
+		return i
 	}
 
 	private startDrag() {
@@ -557,7 +564,8 @@ export class Input {
 		const printable = ev.key.length === 1 && ev.key !== " " && !mod && !ev.altKey
 		if (k === "n" && printable) {
 			ev.preventDefault() // always a new node, even with an untitled one selected
-			this.onName(app.addNode(...freeSpot(app)))
+			const i = this.place(...freeSpot(app))
+			if (i >= 0) this.onName(i)
 		} else if (one >= 0 && printable && !app.g.title[one]) {
 			ev.preventDefault() // typing on an untitled node names it
 			reveal(app, this.r.w, this.r.h, one)

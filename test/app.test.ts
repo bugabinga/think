@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { App } from "../src/app"
-import { parseDoc } from "../src/core/doc"
+import { LIMITS, parseDoc } from "../src/core/doc"
 
 const app = () => new App((title) => 30 + title.length * 7)
 
@@ -78,6 +78,19 @@ describe("app", () => {
 		a.setTitle(n, "Idea")
 		a.undo()
 		expect(a.g.title[n]).toBe("")
+	})
+	it("never makes a canvas bigger than a document may be", () => {
+		const a = app()
+		const n0 = a.addNode(0, 0)
+		const n1 = a.addNode(100, 0)
+		for (let i = 2; i < LIMITS.nodes; i++) a.g.addNode(i, 0)
+		expect(a.addNode(0, 0)).toBe(-1)
+		expect(a.g.nodeCount).toBe(LIMITS.nodes)
+		for (let k = 2; a.g.linkCount < LIMITS.links; k++)
+			for (let i = 0; i + k < LIMITS.nodes && a.g.linkCount < LIMITS.links; i++) a.g.addLink(i, i + k)
+		a.link([n0], n1)
+		expect(a.g.linkCount).toBe(LIMITS.links)
+		expect(parseDoc(a.doc())).not.toBeNull()
 	})
 	it("linking follows the group; the user's own view move ends it", () => {
 		const a = app()

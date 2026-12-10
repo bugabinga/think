@@ -230,7 +230,9 @@ export class App {
 		return g.hw[i] !== w
 	}
 
+	/** Places a node and selects it; -1 if the canvas is full (LIMITS: a fuller one could not be loaded). */
 	addNode(x: number, y: number) {
+		if (this.g.nodeCount >= LIMITS.nodes) return -1
 		this.commit()
 		const i = this.g.addNode(x, y)
 		this.born.set(i, now())
@@ -249,7 +251,8 @@ export class App {
 	link(sources: Iterable<number>, target: number, record = true) {
 		const g = this.g
 		const t0 = now()
-		const added = [...sources].filter((s) => s !== target && g.linkBetween(s, target) < 0)
+		const room = Math.max(0, LIMITS.links - g.linkCount)
+		const added = [...sources].filter((s) => s !== target && g.linkBetween(s, target) < 0).slice(0, room)
 		if (!added.length) return // nothing to link: no undo step, no effect
 		if (record) this.commit()
 		for (const s of added) {

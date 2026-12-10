@@ -391,13 +391,30 @@ export class Renderer {
 
 		// nodes: resting first, dragged ones on top
 		let seen = 0
+		// far out, a node is a few pixels of flat colour: one path per colour draws all the plain ones
+		const far = z <= 0.3 ? pal.colors.map(() => new Path2D()) : null
 		for (let i = 0; i < g.nodeEnd; i++) {
 			if (!g.alive(i) || g.flags[i] & F.Pinned) continue
 			const r = g.hw[i]
 			if (g.x[i] + r < L || g.x[i] - r > R || g.y[i] < T || g.y[i] > B) continue
-			this.node(i, t, false, px, z)
+			if (far && !app.selNodes.has(i) && i !== app.candidate && i !== app.fresh && !app.born.has(i))
+				far[g.color[i] < far.length ? g.color[i] : 0].roundRect(
+					g.x[i] - r,
+					g.y[i] - g.hh[i],
+					r * 2,
+					g.hh[i] * 2,
+					g.hh[i],
+				)
+			else this.node(i, t, false, px, z)
 			if (g.x[i] + r > L + margin && g.x[i] - r < R - margin && g.y[i] > T + margin && g.y[i] < B - margin)
 				seen++
+		}
+		if (far) {
+			ctx.setTransform(...this.world)
+			far.forEach((path, c) => {
+				ctx.fillStyle = pal.colors[c]
+				ctx.fill(path)
+			})
 		}
 		this.lost = seen < g.nodeCount && !app.dragging // what is dragged is under the pointer
 		for (const i of app.selNodes) if (g.flags[i] & F.Pinned) this.node(i, t, true, px, z)

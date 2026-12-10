@@ -78,7 +78,11 @@ snapshots that are too big for a URL, content-addressed, in `/data`.
 | `THINK_CLIENT_IP` | unset                         | header your proxy puts the client address in, e.g. `X-Forwarded-For` |
 
 The image is distroless, runs as non-root and has a health check. Put it behind a TLS proxy and set
-`THINK_CLIENT_IP`, so share rate limits apply per client rather than to the proxy.
+`THINK_CLIENT_IP`, so share rate limits (30 shares a minute per client) apply per client rather than to
+the proxy.
+
+A canvas holds up to 10,000 ideas and 40,000 links. It stays fluid into the low thousands; beyond that the
+layout settles in slow motion.
 
 ## Layout
 
@@ -87,8 +91,10 @@ src/core     graph store, physics, topology, document format, history — no DOM
 src/view     Canvas2D renderer, group clouds, theme
 src/ui       toolbar, node sheet, icon picker, markdown, toasts
 src/icons    icon sources (emoji, Lucide) behind one interface
-src/app.ts   state and commands;  src/input.ts  gestures
-src/session.ts  your canvas (IndexedDB) vs a shared one (URL);  src/share.ts  share links
+src/main.ts     wiring and the frame loop
+src/app.ts      state and commands;  src/input.ts  pointer gestures and keys
+src/nav.ts      keyboard navigation;  src/speed.ts  pointer speed (for tearing)
+src/session.ts  your canvas vs a shared one;  src/store.ts  IndexedDB;  src/share.ts  share links
 server/      Go server
 ```
 

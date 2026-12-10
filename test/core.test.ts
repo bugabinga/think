@@ -97,10 +97,10 @@ describe("doc", () => {
 		const d = parseDoc({
 			v: 1,
 			nodes: [
-				[199_999, 0, 0, 0, 0],
+				[39_999, 0, 0, 0, 0],
 				[7, 50, 0, 0, 0],
 			],
-			links: [[7, 199_999, 0]],
+			links: [[7, 39_999, 0]],
 		})
 		const g = new Graph()
 		load(g, d as never)

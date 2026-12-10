@@ -24,8 +24,8 @@ export interface View {
 }
 
 export const LIMITS = {
-	nodes: 50_000,
-	links: 200_000,
+	nodes: 10_000, // what the simulation and renderer keep fluid; App never makes more
+	links: 40_000,
 	title: 200,
 	icon: 80,
 	note: 100_000,

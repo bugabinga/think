@@ -3,10 +3,10 @@ import { F, type Graph, Link } from "./graph"
 import { type Topology, topology } from "./topology"
 
 export const STEP = 1 / 120
-/** Spatial hash: buckets and cell size (px). */
-const BUCKETS = 4096
+/** Spatial hash: cell size (px); buckets grow with the canvas, two per item, so chains stay short. */
 const CELL = 160
-const hash = (x: number, y: number) => (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) & (BUCKETS - 1)
+const buckets = (n: number) => 2 ** Math.max(12, Math.ceil(Math.log2(2 * n)))
+const hash = (x: number, y: number, mask: number) => (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) & mask
 const cell = (v: number) => Math.floor(v / CELL)
 /** Velocity clamp, px/s. */
 const MAX_V = 4000
@@ -46,9 +46,13 @@ export class Simulation {
 	private topoVersion = -1
 	private hold = new Float32Array(0)
 	private base = new Float32Array(0)
-	private head = new Int32Array(BUCKETS)
+	private head = new Int32Array(buckets(0))
 	private next = new Int32Array(0)
-	private linkHead = new Int32Array(BUCKETS)
+	/** Per node, as last binned: its cell (to skip hash collisions) and radius. */
+	private cx = new Int32Array(0)
+	private cy = new Int32Array(0)
+	private rad = new Float64Array(0)
+	private linkHead = new Int32Array(buckets(0))
 	private linkNext = new Int32Array(0)
 	private mid = new Float64Array(0)
 	private midCell = new Int32Array(0)
@@ -78,10 +82,17 @@ export class Simulation {
 			this.hold = keep(this.hold)
 			this.base = keep(this.base)
 			this.linkNext = new Int32Array(n)
+			this.linkHead = new Int32Array(buckets(n))
 			this.mid = new Float64Array(n * 2)
 			this.midCell = new Int32Array(n * 2)
 		}
-		if (this.next.length < g.nodeCapacity) this.next = new Int32Array(g.nodeCapacity)
+		if (this.next.length < g.nodeCapacity) {
+			this.next = new Int32Array(g.nodeCapacity)
+			this.cx = new Int32Array(g.nodeCapacity)
+			this.cy = new Int32Array(g.nodeCapacity)
+			this.rad = new Float64Array(g.nodeCapacity)
+			this.head = new Int32Array(buckets(g.nodeCapacity))
+		}
 		if (this.topoVersion !== g.topology) {
 			this.topoVersion = g.topology
 			this.topo = topology(g)
@@ -204,22 +215,22 @@ export class Simulation {
 		const R2 = R * R
 		const near = Math.min(R, NEAR)
 		const span = Math.ceil(R / CELL)
-		const { head, next } = this
+		const { head, next, cx: ncx, cy: ncy, rad } = this
 		for (let i = 0; i < g.nodeEnd; i++) {
 			if (!(flags[i] & F.Alive) || flags[i] & F.Pinned || degree[i] === 0) continue
 			const xi = x[i]
 			const yi = y[i]
 			const cx = cell(xi)
 			const cy = cell(yi)
-			const ri = g.radius(i)
+			const ri = rad[i]
 			let ax = 0
 			let ay = 0
 			for (let gx = cx - span; gx <= cx + span; gx++)
 				for (let gy = cy - span; gy <= cy + span; gy++)
-					for (let j = head[hash(gx, gy)]; j !== -1; j = next[j]) {
+					for (let j = head[hash(gx, gy, head.length - 1)]; j !== -1; j = next[j]) {
 						// a dragged unlinked node exerts no force, so it can approach anything freely
 						if (j === i || (flags[j] & F.Pinned && degree[j] === 0)) continue
-						if (cell(x[j]) !== gx || cell(y[j]) !== gy) continue // hash collision
+						if (ncx[j] !== gx || ncy[j] !== gy) continue // hash collision
 						let dx = xi - x[j]
 						let dy = yi - y[j]
 						let d2 = dx * dx + dy * dy
@@ -239,7 +250,7 @@ export class Simulation {
 								f += (free ? c.repel * 0.4 : c.repel) * q * q
 							}
 						}
-						const touch = ri + g.radius(j) + 18
+						const touch = ri + rad[j] + 18
 						if (d < touch) {
 							f += 70 * (touch - d)
 							// crowded on one exact axis, every force acts along it: a sideways nudge breaks the
@@ -288,7 +299,12 @@ export class Simulation {
 		this.head.fill(-1)
 		for (let i = 0; i < g.nodeEnd; i++) {
 			if (!g.alive(i)) continue
-			const h = hash(cell(g.x[i]), cell(g.y[i]))
+			const cx = cell(g.x[i])
+			const cy = cell(g.y[i])
+			this.cx[i] = cx
+			this.cy[i] = cy
+			this.rad[i] = g.radius(i)
+			const h = hash(cx, cy, this.head.length - 1)
 			this.next[i] = this.head[h]
 			this.head[h] = i
 		}
@@ -298,7 +314,7 @@ export class Simulation {
 	private pushLinksOffFreeNodes(k: number) {
 		const g = this.g
 		const { x, y, vx, vy, flags, degree } = g
-		const { head, next } = this
+		const { head, next, cx: ncx, cy: ncy, rad } = this
 		for (let e = 0; e < g.linkEnd; e++) {
 			if (!g.linkAlive[e]) continue
 			const a = g.a[e]
@@ -317,15 +333,15 @@ export class Simulation {
 			if ((x1 - x0 + 1) * (y1 - y0 + 1) > 64) continue // very long link: skip
 			for (let gx = x0; gx <= x1; gx++)
 				for (let gy = y0; gy <= y1; gy++)
-					for (let j = head[hash(gx, gy)]; j !== -1; j = next[j]) {
+					for (let j = head[hash(gx, gy, head.length - 1)]; j !== -1; j = next[j]) {
 						if (degree[j] !== 0 || flags[j] & F.Pinned || j === a || j === b) continue
-						if (cell(x[j]) !== gx || cell(y[j]) !== gy) continue
+						if (ncx[j] !== gx || ncy[j] !== gy) continue
 						const t = ((x[j] - ax) * lx + (y[j] - ay) * ly) / l2
 						if (t < 0.04 || t > 0.96) continue
 						const qx = x[j] - (ax + t * lx)
 						const qy = y[j] - (ay + t * ly)
 						const d = Math.hypot(qx, qy)
-						const reachJ = g.radius(j) + LINK_GAP
+						const reachJ = rad[j] + LINK_GAP
 						if (d >= reachJ) continue
 						const f = (k * (reachJ - d)) / reachJ
 						const l = Math.sqrt(l2)
@@ -360,7 +376,7 @@ export class Simulation {
 			const cy = cell(my)
 			midCell[e * 2] = cx
 			midCell[e * 2 + 1] = cy
-			const h = hash(cx, cy)
+			const h = hash(cx, cy, linkHead.length - 1)
 			linkNext[e] = linkHead[h]
 			linkHead[h] = e
 		}
@@ -378,7 +394,7 @@ export class Simulation {
 			const fb = !(flags[b] & F.Pinned)
 			for (let gx = cx - span; gx <= cx + span; gx++)
 				for (let gy = cy - span; gy <= cy + span; gy++)
-					for (let o = linkHead[hash(gx, gy)]; o !== -1; o = linkNext[o]) {
+					for (let o = linkHead[hash(gx, gy, linkHead.length - 1)]; o !== -1; o = linkNext[o]) {
 						if (o <= e || midCell[o * 2] !== gx || midCell[o * 2 + 1] !== gy) continue // each pair once
 						let dx = mx - mid[o * 2]
 						let dy = my - mid[o * 2 + 1]

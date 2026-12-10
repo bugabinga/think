@@ -154,6 +154,19 @@ describe("forces", () => {
 		expect(g.flags[a] & F.Held).toBe(0)
 	})
 
+	it("a step of a big canvas stays within a frame's budget", () => {
+		const n = 2000
+		const g = new Graph()
+		const side = Math.ceil(Math.sqrt(n))
+		for (let i = 0; i < n; i++) g.addNode((i % side) * 110, Math.floor(i / side) * 110)
+		for (let i = 1; i < n; i++) if (i % side) g.addLink(i - 1, i)
+		const s = new Simulation(g)
+		for (let k = 0; k < 10; k++) s.step(STEP) // warm up
+		const t = performance.now()
+		for (let k = 0; k < 20; k++) s.step(STEP)
+		expect((performance.now() - t) / 20).toBeLessThan(16) // ~5 ms here; generous for slow machines
+	})
+
 	it("unlinked nodes never move", () => {
 		const g = new Graph()
 		g.addNode(0, 0)

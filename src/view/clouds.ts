@@ -64,23 +64,35 @@ export function drawClouds(
 		c0.fillStyle = c0.strokeStyle = pal.colors[tint] ?? pal.colors[0]
 		c0.beginPath()
 		const p = 24
+		const far = view.z <= 0.3
 		for (const grp of list)
-			for (const i of grp.nodes)
-				c0.roundRect(
+			for (const i of grp.nodes) {
+				if (g.x[i] + g.hw[i] < L || g.x[i] - g.hw[i] > R || g.y[i] + g.hh[i] < T || g.y[i] - g.hh[i] > B)
+					continue // off screen, with its reach: a big group draws only what shows
+				const [x, y, w, h] = [
 					g.x[i] - g.hw[i] - p,
 					g.y[i] - g.hh[i] - p,
 					(g.hw[i] + p) * 2,
 					(g.hh[i] + p) * 2,
-					g.hh[i] + p,
-				)
+				]
+				if (far)
+					c0.rect(x, y, w, h) // the blur rounds it anyway
+				else c0.roundRect(x, y, w, h, g.hh[i] + p)
+			}
 		c0.fill()
 		c0.lineCap = "round"
 		c0.lineWidth = 80
 		c0.beginPath()
 		for (const grp of list)
 			for (const e of grp.links) {
-				c0.moveTo(g.x[g.a[e]], g.y[g.a[e]])
-				c0.lineTo(g.x[g.b[e]], g.y[g.b[e]])
+				const ax = g.x[g.a[e]]
+				const ay = g.y[g.a[e]]
+				const bx = g.x[g.b[e]]
+				const by = g.y[g.b[e]]
+				if (Math.max(ax, bx) < L || Math.min(ax, bx) > R || Math.max(ay, by) < T || Math.min(ay, by) > B)
+					continue
+				c0.moveTo(ax, ay)
+				c0.lineTo(bx, by)
 			}
 		c0.stroke()
 		pass(c1, buffers[0], sizes[0][0] / 2, sizes[0][1] / 2)

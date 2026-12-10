@@ -51,16 +51,9 @@ export const mix = (a: [number, number, number], b: [number, number, number], t:
 
 /** The ink of the two with more contrast on a background colour (WCAG contrast ratio). */
 export function inkOn(bg: string, light: string, dark: string) {
-	const key = bg + light + dark
-	let ink = inks.get(key)
-	if (!ink) {
-		const l = luminance(bg)
-		ink = (luminance(light) + 0.05) / (l + 0.05) >= (l + 0.05) / (luminance(dark) + 0.05) ? light : dark
-		inks.set(key, ink)
-	}
-	return ink
+	const l = luminance(bg)
+	return (luminance(light) + 0.05) / (l + 0.05) >= (l + 0.05) / (luminance(dark) + 0.05) ? light : dark
 }
-const inks = new Map<string, string>()
 
 /** Relative luminance. */
 function luminance(hex: string) {
