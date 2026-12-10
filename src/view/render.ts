@@ -401,6 +401,22 @@ export class Renderer {
 		}
 		this.lost = seen < g.nodeCount && !app.dragging // what is dragged is under the pointer
 		for (const i of app.selNodes) if (g.flags[i] & F.Pinned) this.node(i, t, true, px, z)
+		// too far out for labels on nodes: the selected keep theirs, readable, below them on the canvas
+		if (z <= 0.3 && app.selNodes.size <= 64) {
+			ctx.font = FONT
+			ctx.textAlign = "center"
+			ctx.textBaseline = "top"
+			ctx.fillStyle = pal.dark ? pal.ink : pal.inkOnLight
+			for (const i of app.selNodes) {
+				if (!g.title[i] || i === this.naming) continue
+				ctx.save()
+				ctx.translate(g.x[i], g.y[i] + g.hh[i] + 8 / z)
+				ctx.scale(1 / z, 1 / z)
+				const text = g.title[i]
+				ctx.fillText(text.length > 40 ? `${text.slice(0, 39)}…` : text, 0, 0)
+				ctx.restore()
+			}
+		}
 		if (app.born.size) animating = true
 
 		// effects

@@ -226,6 +226,16 @@ test("Delete and Escape still work after clicking a toolbar button", async ({ pa
 	await expect.poll(() => page.evaluate(() => window.think.app.g.nodeCount)).toBe(0)
 })
 
+test("Enter after clicking a colour opens the node, not the colour again", async ({ page }) => {
+	await place(page, [[600, 400]])
+	await page.keyboard.press("Enter")
+	await page.getByRole("button", { name: "Blue" }).click()
+	const depth = await page.evaluate(() => window.think.app.history.depth)
+	await page.keyboard.press("Enter")
+	await expect(page.locator("#sheet")).toBeVisible()
+	expect(await page.evaluate(() => window.think.app.history.depth)).toBe(depth)
+})
+
 test("the sheet follows undo of a note", async ({ page }) => {
 	await place(page, [[600, 400]])
 	await page.keyboard.press("Enter") // ends naming the new node

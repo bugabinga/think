@@ -60,6 +60,9 @@ test("holding Backspace clears a name but keeps the node; Delete mid-press does 
 	for (let k = 0; k < 6; k++) await page.keyboard.down("Backspace") // held: repeats
 	await page.keyboard.up("Backspace")
 	expect((await state(page)).nodes).toHaveLength(1)
+	await page.keyboard.type("ab")
+	for (let k = 0; k < 4; k++) await page.keyboard.press("Backspace") // one too many: still a name field
+	expect((await state(page)).nodes).toHaveLength(1)
 	await page.keyboard.press("Escape")
 	const p = await at(page, 0)
 	await page.mouse.move(p.x, p.y)
@@ -236,6 +239,15 @@ test("an unlinked node dropped on the bin is deleted; linked nodes get no bin", 
 	await page.mouse.move(q.x + 20, q.y, { steps: 3 })
 	await expect(page.locator("#trash")).not.toHaveClass(/show/)
 	await page.mouse.up()
+	// a linked node yanked loose on its way to the bin is not binned
+	const s = await state(page)
+	const leaf = s.links[0].find((i: number) => i !== hub) as number
+	const l = await at(page, leaf)
+	await page.mouse.move(l.x, l.y)
+	await page.mouse.down()
+	await page.mouse.move(600, 800 - 64, { steps: 3 })
+	await page.mouse.up()
+	expect((await state(page)).nodes).toHaveLength(s.nodes.length)
 })
 
 test("drag and link is one undo step", async ({ page }) => {

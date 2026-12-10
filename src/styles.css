@@ -164,6 +164,30 @@ svg {
 		max-width: calc(100vw - min(400px, 100vw - 20px) - 30px);
 	}
 }
+/* beside the sheet on a mid-width screen the toolbar has a phone's room: it packs as on a phone */
+@media (min-width: 641px) and (max-width: 1000px) {
+	body:has(.sheet:not([hidden])) {
+		.panel {
+			flex-wrap: nowrap;
+			padding: 4px;
+			gap: 0;
+		}
+		.panel:has(.swatch) .count {
+			display: none;
+		}
+		.row {
+			flex-wrap: nowrap;
+			gap: 0;
+		}
+		.swatch {
+			width: 30px;
+		}
+		.tool {
+			min-width: 34px;
+			padding: 0 5px;
+		}
+	}
+}
 .panel.show {
 	opacity: 1;
 	visibility: visible;

@@ -8,13 +8,13 @@ export type Dir = "left" | "right" | "up" | "down"
 export function freeSpot(app: App): [number, number] {
 	const { g, view } = app
 	for (let k = 0; ; k++) {
-		// a spiral outward from the centre, one node apart
+		// a spiral outward from the centre, keeping clear of nodes: a new one pushes nothing aside
 		const a = k * 2.4
-		const x = view.x + Math.cos(a) * 30 * Math.sqrt(k)
-		const y = view.y + Math.sin(a) * 30 * Math.sqrt(k)
+		const x = view.x + Math.cos(a) * 40 * Math.sqrt(k)
+		const y = view.y + Math.sin(a) * 40 * Math.sqrt(k)
 		let free = true
 		for (let i = 0; i < g.nodeEnd && free; i++)
-			if (g.alive(i) && Math.abs(g.x[i] - x) < g.hw[i] + 40 && Math.abs(g.y[i] - y) < g.hh[i] + 40)
+			if (g.alive(i) && Math.abs(g.x[i] - x) < g.hw[i] + 90 && Math.abs(g.y[i] - y) < g.hh[i] + 90)
 				free = false
 		if (free || k > 400) return [x, y]
 	}
@@ -44,11 +44,17 @@ export function step(app: App, w: number, h: number, dir: Dir, extend = false) {
 	if (extend)
 		app.extend(best) // added last: the next step goes on from it
 	else app.select([best])
+	reveal(app, w, h, best)
+}
+
+/** Brings node `i` into a `w`×`h` view, clear of its edges, if it is not there yet. */
+export function reveal(app: App, w: number, h: number, i: number) {
+	const { g, view } = app
 	const mx = (w / 2 - 80) / view.z
 	const my = (h / 2 - 100) / view.z
-	if (Math.abs(g.x[best] - view.x) > mx || Math.abs(g.y[best] - view.y) > my) {
-		view.x = g.x[best]
-		view.y = g.y[best]
+	if (Math.abs(g.x[i] - view.x) > mx || Math.abs(g.y[i] - view.y) > my) {
+		view.x = g.x[i]
+		view.y = g.y[i]
 		app.moved()
 	}
 }

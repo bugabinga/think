@@ -1,8 +1,9 @@
 import { type App, now } from "./app"
 import { clampZoom } from "./core/doc"
 import { F, type Graph } from "./core/graph"
-import { type Dir, freeSpot, step } from "./nav"
+import { type Dir, freeSpot, reveal, step } from "./nav"
 import { speed, type Trail } from "./speed"
+import { toast } from "./ui/toast"
 import type { Renderer } from "./view/render"
 
 const LONG_PRESS = 430
@@ -94,6 +95,7 @@ export class Input {
 	private wheelAt = 0
 	private wheelZooms = false
 	trashShown = false
+	private binnable = false
 
 	constructor(
 		private app: App,
@@ -336,6 +338,8 @@ export class Input {
 		}
 		app.commit()
 		app.fresh = -1
+		// only what was loose when picked up can go in the bin: a link torn on the way never makes it binnable
+		this.binnable = [...app.selNodes].every((s) => !app.g.degree[s])
 		this.mode = "drag"
 		app.dragging = true
 		const g = app.g
@@ -428,14 +432,8 @@ export class Input {
 	refreshDrag() {
 		if (this.mode !== "drag") return
 		const app = this.app
-		const g = app.g
 		this.scanTargets()
-		let linked = false
-		for (const s of app.selNodes)
-			if (g.degree[s]) {
-				linked = true
-				break
-			}
+		const linked = !this.binnable
 		const hot =
 			!linked && Math.hypot(this.screen.x - this.r.w / 2, this.screen.y - (this.r.h - TRASH_R)) < TRASH_R
 		if (!linked !== this.trashShown) {
@@ -468,8 +466,10 @@ export class Input {
 		this.mode = null
 		this.r.canvas.style.cursor = ""
 		if (!cancel) {
-			if (app.trashHot) app.deleteSelection(false)
-			else if (app.candidate >= 0) app.link(app.ghost, app.candidate, false)
+			if (app.trashHot) {
+				app.deleteSelection(false)
+				toast("Deleted", [["Undo", () => app.undo()]], 5000)
+			} else if (app.candidate >= 0) app.link(app.ghost, app.candidate, false)
 		}
 		app.candidate = -1
 		app.ghost = []
@@ -560,9 +560,11 @@ export class Input {
 			this.onName(app.addNode(...freeSpot(app)))
 		} else if (one >= 0 && printable && !app.g.title[one]) {
 			ev.preventDefault() // typing on an untitled node names it
+			reveal(app, this.r.w, this.r.h, one)
 			this.onName(one, ev.key)
 		} else if (one >= 0 && ev.key === "F2") {
 			ev.preventDefault() // rename in place
+			reveal(app, this.r.w, this.r.h, one)
 			this.onName(one)
 		} else if (one >= 0 && ev.key === "Enter") {
 			ev.preventDefault()

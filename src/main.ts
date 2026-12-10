@@ -82,10 +82,11 @@ sheet.onShow = (i, s) => {
 	// the selection toolbar sits over the bottom of the free side: the node goes above it too
 	const p = panel.getBoundingClientRect()
 	const bottom = Math.min(side ? h : s.top, panel.classList.contains("show") && p.left < right ? p.top : h)
-	if (x + rx < right && y + ry < bottom) return
+	const top = 60 // below the corner buttons
+	if (x + rx < right && y + ry < bottom && y - ry > top) return
 	const before = { x: view.x, y: view.y }
 	if (x + rx > right) view.x = g.x[i] - (right / 2 - w / 2) / view.z
-	if (y + ry > bottom) view.y = g.y[i] - (bottom / 2 - h / 2) / view.z
+	if (y + ry > bottom || y - ry < top) view.y = g.y[i] - ((top + bottom) / 2 - h / 2) / view.z
 	restore = { x: restore?.x ?? before.x, y: restore?.y ?? before.y, ax: view.x, ay: view.y }
 	app.moved()
 }
@@ -96,8 +97,9 @@ redoBtn.onclick = () => app.redo()
 input.onOpen = namer.onOpen = () => sheet.show()
 /* a clicked button gives focus back: Enter and Space belong to the canvas again */
 addEventListener("click", (e) => {
-	const b = e.detail > 0 && (e.target as Element).closest?.("button")
-	if (b && !b.closest(".sheet")) b.blur()
+	// the toolbar rebuilds as it clicks: what holds focus now may be the button's successor
+	const f = document.activeElement as HTMLElement | null
+	if (e.detail > 0 && f?.closest("button") && !f.closest(".sheet")) f.blur()
 })
 input.onName = (i, text) => {
 	if (!sheet.open) return namer.open(i, text)

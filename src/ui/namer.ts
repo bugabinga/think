@@ -13,7 +13,7 @@ const passes = (e: KeyboardEvent) =>
 		? false
 		: e.metaKey || e.ctrlKey
 			? /^[zya]$/i.test(e.key)
-			: e.key === " " || /^(Delete|Backspace|Home|Arrow)/.test(e.key)
+			: e.key === " " || /^(Home|Arrow)/.test(e.key) // never Backspace or Delete: a name field never deletes
 
 /** Undo and redo always belong to the canvas: naming is one of its undo steps, not a text field's. */
 const history = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && /^[zy]$/i.test(e.key)
@@ -77,6 +77,7 @@ export class Namer {
 		this.el.hidden = false
 		this.place()
 		this.el.focus()
+		if (text === undefined) this.el.select() // a rename: typing replaces the name, arrows keep it
 	}
 
 	private close() {
