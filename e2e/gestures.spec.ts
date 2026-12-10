@@ -23,6 +23,20 @@ test("tap places a node; with a selection, the first tap only deselects", async 
 	expect((await state(page)).nodes).toHaveLength(2)
 })
 
+test("fast capture: tap, type a name, tap again for the next idea", async ({ page }) => {
+	await page.mouse.click(400, 300)
+	await page.keyboard.type("Alpha")
+	await page.mouse.click(300, 600) // the sheet is open on the right
+	await page.keyboard.type("Beta")
+	const s = await state(page)
+	expect(s.nodes).toHaveLength(2)
+	expect(await page.evaluate(() => [window.think.app.g.title[0], window.think.app.g.title[1]])).toEqual([
+		"Alpha",
+		"Beta",
+	])
+	expect(s.sel).toEqual([s.nodes[1]])
+})
+
 test("dragging a node near another previews, then links on drop, inheriting colour once", async ({
 	page,
 }) => {

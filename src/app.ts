@@ -29,6 +29,8 @@ export class App {
 	readonly history = new History()
 	readonly cfg: Config
 	readonly selNodes = new Set<number>()
+	/** A node just placed and selected, not chosen since: a tap on empty space places the next one. */
+	fresh = -1
 	readonly selLinks = new Set<number>()
 	readonly view: View = { x: 0, y: 0, z: 1 }
 	readonly fx: Fx[] = []
@@ -192,7 +194,8 @@ export class App {
 		this.commit()
 		const i = this.g.addNode(x, y)
 		this.born.set(i, now())
-		this.emit()
+		this.select([i])
+		this.fresh = i
 		return i
 	}
 
@@ -282,8 +285,15 @@ export class App {
 		this.emit()
 	}
 
+	/** Adding to a selection: a fresh node isn't part of it. */
+	private unfresh() {
+		this.selNodes.delete(this.fresh)
+		this.fresh = -1
+	}
+
 	select(nodes: Iterable<number>, links: Iterable<number> = []) {
 		this.seal()
+		this.fresh = -1
 		this.selNodes.clear()
 		this.selLinks.clear()
 		for (const i of nodes) this.selNodes.add(i)
@@ -292,11 +302,13 @@ export class App {
 	}
 
 	toggleNode(i: number) {
+		this.unfresh()
 		if (!this.selNodes.delete(i)) this.selNodes.add(i)
 		this.emit()
 	}
 
 	toggleLink(e: number) {
+		this.unfresh()
 		if (!this.selLinks.delete(e)) this.selLinks.add(e)
 		this.emit()
 	}

@@ -61,9 +61,10 @@ export const settle = (page: Page) =>
 export async function place(page: Page, points: [number, number][]) {
 	const before = (await state(page)).nodes.length
 	for (const [x, y] of points) {
+		const n = (await state(page)).nodes.length
 		await page.mouse.click(x, y)
-		// a click with something selected only deselects
-		if ((await state(page)).sel.length) await page.mouse.click(x, y)
+		// a click with a chosen selection only deselects
+		if ((await state(page)).nodes.length === n) await page.mouse.click(x, y)
 	}
 	const s = await state(page)
 	expect(s.nodes.length).toBe(before + points.length)

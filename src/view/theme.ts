@@ -1,9 +1,9 @@
 /** Node colours, in palette order. Index 0 is the default. */
-export const COLOR_NAMES = ["Plain", "Accent", "Error", "Local", "Global", "Info", "Focus", "Normal"]
+export const COLOR_NAMES = ["Grey", "Magenta", "Rose", "Violet", "Amber", "Blue", "Teal", "Ink"]
 
 const PALETTES = {
 	dark: {
-		colors: ["#686868", "#e808e8", "#ec1274", "#9b66f0", "#b086f3", "#9c9bf5", "#7d9e9b", "#ededed"],
+		colors: ["#686868", "#e808e8", "#f2358a", "#9b66f0", "#d99a2b", "#5b8ee6", "#2f9a90", "#ededed"],
 		dot: "rgba(237,237,237,.05)",
 		link: "#4d5f5d",
 		accent: "#e808e8",
@@ -14,7 +14,7 @@ const PALETTES = {
 		inkOnLight: "#121212",
 	},
 	light: {
-		colors: ["#aaaaaa", "#e808e8", "#f2529a", "#a382d5", "#9068cc", "#dbdbfb", "#248883", "#121212"],
+		colors: ["#aaaaaa", "#e808e8", "#f2529a", "#9068cc", "#f0b552", "#6fa3f0", "#2f9a90", "#121212"],
 		dot: "rgba(18,18,18,.08)",
 		link: "#89bab8",
 		accent: "#e808e8",

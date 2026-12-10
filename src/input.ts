@@ -308,7 +308,7 @@ export class Input {
 			if (again) this.onOpen(pr.target)
 		} else if (pr.kind === "node") app.toggleNode(pr.target)
 		else if (pr.kind === "link") pr.shift ? app.toggleLink(pr.target) : app.select([], [pr.target])
-		else if (app.selNodes.size || app.selLinks.size) app.select([])
+		else if ((app.selNodes.size || app.selLinks.size) && !app.selNodes.has(app.fresh)) app.select([])
 		else {
 			const w = this.r.toWorld(pr.sx, pr.sy)
 			app.addNode(w.x, w.y)
@@ -323,6 +323,7 @@ export class Input {
 			else app.toggleNode(pr.target)
 		}
 		app.commit()
+		app.fresh = -1
 		this.mode = "drag"
 		app.dragging = true
 		const g = app.g
