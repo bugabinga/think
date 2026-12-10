@@ -41,5 +41,18 @@ test("messages fit the phone screen and leave the corner buttons free", async ({
 	expect(banner.x).toBeGreaterThanOrEqual(0)
 	expect(banner.x + banner.width).toBeLessThanOrEqual(width)
 	expect(banner.y).toBeGreaterThanOrEqual(share.y + share.height)
-	await expect(page.getByRole("button", { name: "Keep as mine" })).toBeInViewport()
+	await expect(page.locator("#keep")).toBeInViewport()
+})
+
+test("touch: a tap on the selected node names it in place", async ({ page }) => {
+	const errors = await open(page)
+	await page.touchscreen.tap(200, 300)
+	await expect(page.locator(".namer")).toBeHidden() // no keyboard at every placement
+	await page.waitForTimeout(450) // not a double tap
+	await page.touchscreen.tap(200, 300)
+	await expect(page.locator(".namer")).toBeFocused()
+	await page.keyboard.insertText("Idea")
+	await page.touchscreen.tap(200, 600)
+	expect(await page.evaluate(() => window.think.app.g.title[0])).toBe("Idea")
+	expect(errors).toEqual([])
 })

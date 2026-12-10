@@ -159,7 +159,8 @@ svg {
 /* keep the toolbar clear of an open sheet on wide screens */
 @media (min-width: 641px) {
 	body:has(.sheet:not([hidden])) .panel {
-		left: calc(50% - min(200px, 50vw - 10px) - 5px);
+		left: calc((100vw - min(400px, 100vw - 20px) - 10px) / 2);
+		max-width: calc(100vw - min(400px, 100vw - 20px) - 30px);
 	}
 }
 .panel.show {
@@ -354,10 +355,16 @@ svg {
 	background: var(--line);
 }
 
-/* keyboard-only help rows: not on touch screens */
+/* help: mouse and keyboard wording (.m) or touch wording (.t), whichever the screen has */
+.t {
+	display: none;
+}
 @media (pointer: coarse) {
-	.keys {
+	.m {
 		display: none;
+	}
+	.t {
+		display: inline;
 	}
 }
 
@@ -365,7 +372,7 @@ svg {
 .sheet {
 	position: fixed;
 	z-index: 3;
-	top: 10px;
+	top: 60px; /* below the corner buttons */
 	right: 10px;
 	bottom: 10px;
 	width: min(400px, calc(100vw - 20px));
@@ -634,4 +641,29 @@ svg {
 	margin: 12px 0;
 	text-align: center;
 	color: var(--mute);
+}
+
+/* naming in place: an input laid exactly over a node's label, scaled with the canvas */
+.namer {
+	position: fixed;
+	z-index: 1;
+	left: 0;
+	top: 0;
+	height: 20px;
+	padding: 0;
+	border: 0;
+	outline: 0;
+	background: none;
+	font: 500 14px / 20px var(--font);
+	text-align: center;
+	transform-origin: 0 0;
+	caret-color: currentColor;
+	pointer-events: none; /* the node under it still drags and taps; the name takes the keys */
+}
+.namer::placeholder {
+	color: currentColor;
+	opacity: 0.45;
+}
+.namer:focus-visible {
+	outline: none; /* the caret shows where typing goes */
 }

@@ -41,8 +41,10 @@ export class Renderer {
 	w = 1
 	h = 1
 	dpr = 1
-	/** Nodes exist but none is on screen: worth offering a way back. */
+	/** Some node is off screen: worth offering to show everything. */
 	lost = false
+	/** The node being named in place: its title is left to the namer. */
+	naming = -1
 	/** True while something animates by itself (dependency flow, pulses), so frames keep coming. */
 	animating = false
 
@@ -83,6 +85,22 @@ export class Renderer {
 		this.canvas.width = Math.round(this.w * this.dpr)
 		this.canvas.height = Math.round(this.h * this.dpr)
 		this.app.dirty = true
+	}
+
+	/** Where the label of node `i` is on screen, at its natural size `w` before scaling by `z`: for the namer. */
+	labelBox(i: number) {
+		const { g, view: v } = this.app
+		const iw = g.icon[i] ? ICON + 6 : 0
+		const w = Math.max(g.hw[i] * 2 - PAD * 2 - iw, 56)
+		const cx = g.x[i] + iw / 2
+		const c = g.color[i] < this.inks.length ? g.color[i] : 0
+		return {
+			x: (cx - w / 2 - v.x) * v.z + this.w / 2,
+			y: (g.y[i] - 10 - v.y) * v.z + this.h / 2,
+			w,
+			z: v.z,
+			ink: this.inks[c],
+		}
 	}
 
 	/** Screen to world coordinates. */
@@ -156,7 +174,9 @@ export class Renderer {
 		// content, unless too small to read
 		const title = g.title[i]
 		const icon = g.icon[i]
-		if ((title || icon) && z * s > 0.3) {
+		if (i === this.naming) {
+			if (icon) drawIcon(ctx, icon, -hw0 + PAD + ICON / 2, 0, ICON, this.inks[c]) // the namer holds the title
+		} else if ((title || icon) && z * s > 0.3) {
 			const ink = this.inks[c]
 			if (title) {
 				const iw = icon ? ICON + 6 : 0
@@ -339,7 +359,7 @@ export class Renderer {
 			if (!app.selLinks.has(e) && e !== app.hoverLink) {
 				color = pal.error
 				ctx.globalAlpha = 0.4 + 0.6 * Math.min(1, (app.sim.strain[e] - 0.3) / 0.7)
-			} else if (!app.selLinks.has(e)) color = pal.focus
+			} else if (!app.selLinks.has(e)) color = app.sim.topo.cyclic[e] ? pal.error : pal.focus // a hovered cycle stays red
 			this.links([e], g.type[e] as Link, color, px, t)
 			ctx.globalAlpha = 1
 			if (g.type[e] === Link.Depends && (app.selLinks.has(e) || e === app.hoverLink)) animating = true
@@ -368,7 +388,7 @@ export class Renderer {
 			if (g.x[i] + r > L + margin && g.x[i] - r < R - margin && g.y[i] > T + margin && g.y[i] < B - margin)
 				seen++
 		}
-		this.lost = seen === 0 && !app.empty && !app.dragging // what is dragged is under the pointer
+		this.lost = seen < g.nodeCount && !app.dragging // what is dragged is under the pointer
 		for (const i of app.selNodes) if (g.flags[i] & F.Pinned) this.node(i, t, true, px, z)
 		if (app.born.size) animating = true
 

@@ -7,6 +7,7 @@ import { Input } from "./input"
 import { startSession } from "./session"
 import { $, h, iconButton, svg } from "./ui/dom"
 import { FIT, HELP, REDO, SHARE, TRASH, TUNE, UNDO } from "./ui/icons"
+import { Namer } from "./ui/namer"
 import { renderPanel } from "./ui/panel"
 import { Sheet } from "./ui/sheet"
 import { loadTuning, tunePanel } from "./ui/tune"
@@ -17,6 +18,7 @@ const app = new App(measure, import.meta.env.DEV ? loadTuning() : {})
 const renderer = new Renderer($<HTMLCanvasElement>("canvas"), app, palette())
 const input = new Input(app, renderer, $("trash"))
 const sheet = new Sheet($("sheet"), app)
+const namer = new Namer(app, renderer)
 const panel = $("panel")
 const hint = $("hint")
 const undoBtn = $<HTMLButtonElement>("undo")
@@ -57,7 +59,17 @@ const closeCards = (e: Event) => {
 addEventListener("pointerdown", (e) => e.target === renderer.canvas && closeCards(e), { capture: true })
 addEventListener("keydown", (e) => e.key === "Escape" && closeCards(e), { capture: true })
 
-/* keep the node being edited clear of the sheet: pan it to the middle of the free side */
+/* keep the node being edited clear of the sheet: pan it to the middle of the free side, and back after */
+let restore: { x: number; y: number; ax: number; ay: number } | null = null
+sheet.onClose = () => {
+	const v = app.view
+	if (restore && v.x === restore.ax && v.y === restore.ay) {
+		v.x = restore.x
+		v.y = restore.y
+		app.dirty = app.unsaved = true
+	}
+	restore = null
+}
 sheet.onShow = (i, s) => {
 	const { g, view } = app
 	const { w, h } = renderer
@@ -66,27 +78,31 @@ sheet.onShow = (i, s) => {
 	const rx = g.hw[i] * view.z + 16
 	const ry = g.hh[i] * view.z + 16
 	if (x + rx < s.left || x - rx > s.right || y + ry < s.top || y - ry > s.bottom) return
+	const before = { x: view.x, y: view.y }
 	if (s.left > w / 3)
 		view.x = g.x[i] - (s.left / 2 - w / 2) / view.z // sheet on the right
 	else view.y = g.y[i] - (s.top / 2 - h / 2) / view.z // bottom sheet
+	restore = { x: restore?.x ?? before.x, y: restore?.y ?? before.y, ax: view.x, ay: view.y }
 	app.dirty = app.unsaved = true
 }
 fitBtn.onclick = () => app.showAll(renderer.w, renderer.h)
 undoBtn.onclick = () => app.undo()
 redoBtn.onclick = () => app.redo()
-/* Enter or a double tap opens the selected node; typing on an untitled one starts its title */
+/* Enter or a double tap opens the selected node in the sheet; typing on an untitled one names it in place */
 input.onOpen = () => sheet.show()
+input.onName = (i) => sheet.open || namer.open(i)
 addEventListener("keydown", (e) => {
 	const t = e.target as HTMLElement
-	if (app.selNodes.size !== 1 || t.closest("input,textarea,[contenteditable],.sheet")) return
+	if (e.defaultPrevented || app.selNodes.size !== 1 || t.closest("input,textarea,[contenteditable],.sheet"))
+		return
 	const [i] = app.selNodes
 	const typing =
 		e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey && !app.g.title[i]
 	const enter = e.key === "Enter" && !t.closest("button,a,[tabindex]") // those activate themselves
 	if (!enter && !typing) return
 	e.preventDefault()
-	if (typing) app.setTitle(i, e.key)
-	sheet.show()
+	if (typing) namer.open(i, e.key)
+	else sheet.show()
 })
 
 app.listen(() => {
@@ -152,6 +168,7 @@ function frame(t: number) {
 	if (app.dirty) {
 		app.dirty = false
 		renderer.draw(t)
+		namer.place()
 		if (fitBtn.hidden === renderer.lost) fitBtn.hidden = !renderer.lost
 	}
 }

@@ -20,7 +20,7 @@ const ink = () => getComputedStyle(document.body).color
 
 /**
  * The node sheet: title, icon and markdown notes of the selected node. All node content is edited here,
- * never on the canvas. Stays open across selections while a single node is selected.
+ * except for naming in place. Stays open while one node after another is selected; closes when none is.
  */
 export class Sheet {
 	open = false
@@ -50,6 +50,8 @@ export class Sheet {
 
 	/** Called once the sheet is open, with the node it shows: to keep that node in sight. */
 	onShow = (_node: number, _sheet: DOMRect) => {}
+	/** Called when the sheet closes. */
+	onClose = () => {}
 
 	show() {
 		this.open = true
@@ -61,19 +63,21 @@ export class Sheet {
 	}
 
 	close() {
+		if (!this.open) return
 		this.open = false
 		this.editing = this.picking = false
 		this.sync()
-		;(document.activeElement as HTMLElement | null)?.blur()
+		if (this.el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur()
+		this.onClose()
 	}
 
 	/** Follows the selection; rebuilds when the node changes, leaves focused fields alone otherwise. */
 	sync() {
 		const { selNodes, selLinks, g } = this.app
 		const i = selNodes.size === 1 && !selLinks.size ? (selNodes.values().next().value as number) : -1
-		const visible = this.open && i >= 0 && g.alive(i)
-		this.el.hidden = !visible
-		if (!visible) {
+		if (this.open && (i < 0 || !g.alive(i))) return this.close() // nothing to show: closed for good
+		this.el.hidden = !this.open
+		if (!this.open) {
 			this.node = -1
 			return
 		}

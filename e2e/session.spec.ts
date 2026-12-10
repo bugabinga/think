@@ -46,6 +46,23 @@ test.beforeEach(async ({ page }) => {
 })
 test.afterEach(() => expect(errors).toEqual([]))
 
+test("the first change to a shared canvas says it is not saved, and offers to keep it", async ({
+	page,
+	context,
+}) => {
+	await canvas(page, ["mine"])
+	const hash = await shareOf(context, ["SHARED"])
+	await page.evaluate((h) => {
+		location.hash = h
+	}, hash)
+	await expect(page.locator("#banner")).toBeVisible()
+	await page.mouse.click(300, 600)
+	await expect(page.locator("#toast")).toContainText("not saved unless you keep it")
+	await page.locator("#toast").getByRole("button", { name: "Keep as mine" }).click()
+	await expect(page.locator("#banner")).toBeHidden()
+	await expect.poll(() => stored(page)).toEqual(["SHARED", ""])
+})
+
 test("leaving and re-entering a share quickly never saves it as your own", async ({ page, context }) => {
 	await canvas(page, ["mine", "also mine"])
 	const hash = await shareOf(context, ["SHARED"])

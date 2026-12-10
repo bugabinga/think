@@ -172,10 +172,10 @@ export class App {
 				y1 = Math.max(y1, g.y[i] + g.hh[i])
 			}
 		if (x0 > x1) return
-		const pad = 60
+		const [px, py] = [60, 96] // clear of the corner buttons and the toolbar
 		this.view.x = (x0 + x1) / 2
 		this.view.y = (y0 + y1) / 2
-		this.view.z = clampZoom(Math.min(1, (w - pad * 2) / (x1 - x0), (h - pad * 2) / (y1 - y0)))
+		this.view.z = clampZoom(Math.min(1, (w - px * 2) / (x1 - x0), (h - py * 2) / (y1 - y0)))
 		this.emit()
 	}
 

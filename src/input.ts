@@ -7,6 +7,8 @@ import type { Renderer } from "./view/render"
 const LONG_PRESS = 430
 /** Drag starts once the pointer moved this far (px): mouse, touch. */
 const SLOP = [4, 9]
+/** A second tap within this many ms is a double tap. */
+const DOUBLE_TAP = 400
 const TRASH_R = 64
 
 /** Distance from a point to a segment. */
@@ -142,6 +144,7 @@ export class Input {
 			c.setPointerCapture(ev.pointerId)
 		} catch {}
 		this.pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY })
+		clearTimeout(this.renameTimer)
 		if (this.pointers.size === 2) {
 			this.cancel()
 			this.startPinch()
@@ -296,22 +299,29 @@ export class Input {
 
 	/** Opens a node for editing: a double tap or click on it. */
 	onOpen = (_node: number) => {}
+	/** Names a node in place: a node just placed with a mouse, or a tap on the selected node. */
+	onName = (_node: number) => {}
 	private lastTap = { node: -1, t: 0 }
+	private renameTimer = 0
 
 	private tap(pr: Press) {
 		const app = this.app
 		if (pr.long) return
 		if (pr.kind === "node" && !pr.shift) {
-			const again = this.lastTap.node === pr.target && now() - this.lastTap.t < 400
+			const again = this.lastTap.node === pr.target && now() - this.lastTap.t < DOUBLE_TAP
+			const chosen = app.selNodes.size === 1 && app.selNodes.has(pr.target) && !app.selLinks.size
 			this.lastTap = { node: again ? -1 : pr.target, t: now() }
 			app.select([pr.target])
 			if (again) this.onOpen(pr.target)
+			// a tap on the selected node names it, once it is clear that no second tap follows
+			else if (chosen) this.renameTimer = window.setTimeout(() => this.onName(pr.target), DOUBLE_TAP)
 		} else if (pr.kind === "node") app.toggleNode(pr.target)
 		else if (pr.kind === "link") pr.shift ? app.toggleLink(pr.target) : app.select([], [pr.target])
 		else if ((app.selNodes.size || app.selLinks.size) && !app.selNodes.has(app.fresh)) app.select([])
 		else {
 			const w = this.r.toWorld(pr.sx, pr.sy)
-			app.addNode(w.x, w.y)
+			const i = app.addNode(w.x, w.y)
+			if (!pr.touch) this.onName(i) // on touch that would raise the keyboard at every tap
 		}
 	}
 
@@ -527,7 +537,9 @@ export class Input {
 	}
 
 	private key(ev: KeyboardEvent) {
-		const t = ev.target as HTMLElement | null
+		clearTimeout(this.renameTimer) // a key decides what happens to the node; a late rename would steal it
+		// focus, not the event's target: a field may hand its key on by giving up focus (see Namer)
+		const t = document.activeElement as HTMLElement | null
 		if (t?.closest?.("input,textarea,[contenteditable]")) return
 		const app = this.app
 		const mod = ev.metaKey || ev.ctrlKey
@@ -561,6 +573,66 @@ export class Input {
 		} else if (k === "escape") {
 			if (this.mode) this.cancel()
 			app.select([])
+		} else if (k === "n" && !mod && !ev.altKey && !this.untitledSelected()) {
+			ev.preventDefault()
+			this.onName(app.addNode(...this.freeSpot()))
+		} else if (k.startsWith("arrow") && !mod) {
+			ev.preventDefault()
+			this.step(k.slice(5) as "left" | "right" | "up" | "down")
+		}
+	}
+
+	/** Typing on a single untitled node names it, so N is not "new" then. */
+	private untitledSelected() {
+		const { selNodes, g } = this.app
+		return selNodes.size === 1 && !g.title[selNodes.values().next().value as number]
+	}
+
+	/** A place near the middle of the screen where a new node overlaps none. */
+	private freeSpot(): [number, number] {
+		const { g, view } = this.app
+		for (let k = 0; ; k++) {
+			// a spiral outward from the centre, one node apart
+			const a = k * 2.4
+			const x = view.x + Math.cos(a) * 30 * Math.sqrt(k)
+			const y = view.y + Math.sin(a) * 30 * Math.sqrt(k)
+			let free = true
+			for (let i = 0; i < g.nodeEnd && free; i++)
+				if (g.alive(i) && Math.abs(g.x[i] - x) < g.hw[i] + 40 && Math.abs(g.y[i] - y) < g.hh[i] + 40)
+					free = false
+			if (free || k > 400) return [x, y]
+		}
+	}
+
+	/** Moves the selection to the nearest node in a direction, and keeps it in view. */
+	private step(dir: "left" | "right" | "up" | "down") {
+		const app = this.app
+		const { g, view } = app
+		const [dx, dy] = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[dir]
+		const from = app.selNodes.values().next().value
+		const fx = from === undefined ? view.x : g.x[from]
+		const fy = from === undefined ? view.y : g.y[from]
+		let best = -1
+		let bs = Infinity
+		for (let i = 0; i < g.nodeEnd; i++) {
+			if (!g.alive(i) || i === from) continue
+			const along = (g.x[i] - fx) * dx + (g.y[i] - fy) * dy
+			const across = Math.abs((g.x[i] - fx) * dy - (g.y[i] - fy) * dx)
+			if (from !== undefined && along <= 0) continue
+			const score = Math.abs(along) + 2 * across
+			if (score < bs) {
+				bs = score
+				best = i
+			}
+		}
+		if (best < 0) return
+		app.select([best])
+		const mx = this.r.w / 2 / view.z - 80
+		const my = this.r.h / 2 / view.z - 100
+		if (Math.abs(g.x[best] - view.x) > mx || Math.abs(g.y[best] - view.y) > my) {
+			view.x = g.x[best]
+			view.y = g.y[best]
+			app.dirty = app.unsaved = true
 		}
 	}
 }

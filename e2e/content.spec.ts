@@ -105,7 +105,7 @@ test("a share link opens the canvas without touching your own, until you keep it
 	await expect(page.locator("#banner")).toBeHidden()
 	// keep it: it replaces the own canvas and survives a reload
 	await page.goto(url)
-	await page.getByRole("button", { name: "Keep as mine" }).click()
+	await page.locator("#keep").click()
 	await expect(page.locator("#banner")).toBeHidden()
 	await page.mouse.click(1000, 100)
 	await page.keyboard.press("Escape")
@@ -185,7 +185,8 @@ test("typing on a selected untitled node names it", async ({ page }) => {
 	const p = await at(page, a)
 	await page.mouse.click(p.x, p.y)
 	await page.keyboard.type("Idea")
-	await expect(page.locator("#sheet .title")).toHaveValue("Idea")
+	await expect(page.locator(".namer")).toHaveValue("Idea") // named in place, the sheet stays shut
+	await expect(page.locator("#sheet")).toBeHidden()
 	const title = () => page.evaluate((i) => window.think.app.g.title[i], a)
 	expect(await title()).toBe("Idea")
 	// one undo step for the whole title

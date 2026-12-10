@@ -16,7 +16,10 @@ export function renderPanel(el: HTMLElement, app: App, pal: Palette, openNotes: 
 	const { g, selNodes: N, selLinks: E } = app
 	const show = (N.size > 0 || E.size > 0) && !app.dragging
 	el.classList.toggle("show", show)
-	if (!show) return
+	if (!show) {
+		if (el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur() // not lost on a hidden button
+		return
+	}
 	let c = -1
 	for (const i of N) c = c === -1 || c === g.color[i] ? g.color[i] : -2
 	let t = -1

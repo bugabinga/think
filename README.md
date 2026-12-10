@@ -17,10 +17,11 @@ No accounts, no tracking. Your canvas lives in your browser; share a snapshot as
 | Select several  | shift-click or long-press; dragging the group links all of them to the target                       |
 | Delete          | drag an unlinked selection to the bin, or <kbd>Del</kbd>                                            |
 | Pan / zoom      | two fingers, space-drag, wheel, pinch                                                               |
-| Name a new idea | just type right after placing it, then tap on for the next one                                      |
+| Name a new idea | type right after placing it, or tap the selected node; Enter or a tap ends it                       |
 | Edit            | <kbd>Enter</kbd>, double tap, or the toolbar: title, icon, colour, notes (Markdown)                 |
-| Lost?           | <kbd>Home</kbd>, or the button that appears when nothing is on screen, shows everything             |
+| Lost?           | <kbd>Home</kbd>, or the corner button that appears when something is off screen                     |
 | Undo / redo     | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>, or the corner buttons |
+| Keyboard only   | <kbd>N</kbd> new node, arrows move between nodes, <kbd>Del</kbd>, <kbd>Esc</kbd>                    |
 
 Link types — set in the toolbar:
 

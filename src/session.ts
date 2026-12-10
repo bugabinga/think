@@ -47,8 +47,10 @@ export function startSession(app: App) {
 		app.emit()
 		app.unsaved = false
 	}
+	let warned = false
 	const show = (doc: Doc, shared: boolean) => {
 		viewing = shared
+		warned = false
 		banner.hidden = !shared
 		app.replace(doc)
 		app.history.clear()
@@ -82,7 +84,7 @@ export function startSession(app: App) {
 		if (viewing) await home()
 	}
 
-	$("keep").onclick = async () => {
+	const keep = async () => {
 		const got = await own()
 		if (!got || !viewing) return
 		const previous = got.doc
@@ -108,6 +110,7 @@ export function startSession(app: App) {
 				8000,
 			)
 	}
+	$("keep").onclick = keep
 	$("back").onclick = () => {
 		clearHash()
 		home()
@@ -121,6 +124,11 @@ export function startSession(app: App) {
 	app.listen(() => {
 		clearTimeout(saveTimer)
 		saveTimer = window.setTimeout(save, 400)
+		// the first change to a shared canvas: say where it goes
+		if (viewing && !warned && app.history.canUndo) {
+			warned = true
+			toast("Changes to a shared canvas are not saved unless you keep it.", [["Keep as mine", keep]], 8000)
+		}
 	})
 	addEventListener("pagehide", save)
 	document.addEventListener("visibilitychange", () => document.hidden && save())

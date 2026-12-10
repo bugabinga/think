@@ -35,6 +35,59 @@ test("fast capture: tap, type a name, tap again for the next idea", async ({ pag
 		"Beta",
 	])
 	expect(s.sel).toEqual([s.nodes[1]])
+	expect(s.view).toEqual({ x: 0, y: 0, z: 1 }) // naming in place: the canvas does not move
+	await expect(page.locator("#sheet")).toBeHidden()
+})
+
+test("a just placed node drags at once; a click on the selected node renames it", async ({ page }) => {
+	await page.mouse.click(400, 300)
+	await drag(page, { x: 400, y: 300 }, { x: 600, y: 450 }, 10)
+	expect((await state(page)).nodes).toHaveLength(1)
+	const p = await at(page, 0)
+	expect([Math.round(p.x), Math.round(p.y)]).toEqual([600, 450])
+	await page.mouse.click(p.x, p.y)
+	await expect(page.locator(".namer")).toBeFocused()
+	await page.keyboard.insertText("Pasted Ünï") // as paste or an IME delivers text: no key events
+	await page.keyboard.press("Enter")
+	expect(await page.evaluate(() => window.think.app.g.title[0])).toBe("Pasted Ünï")
+})
+
+test("keyboard only: N places, typing names, arrows move between nodes", async ({ page }) => {
+	for (const t of ["One", "Two", "Three"]) {
+		await page.keyboard.press("n")
+		await page.keyboard.type(t)
+		await page.keyboard.press("Enter")
+	}
+	const titles = () => page.evaluate(() => [...window.think.app.g.title.slice(0, 3)])
+	expect(await titles()).toEqual(["One", "Two", "Three"])
+	const s = await state(page)
+	expect(new Set(s.nodes.map((i) => `${i}`)).size).toBe(3)
+	const sel = async () => (await state(page)).sel
+	const before = await sel()
+	for (const k of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) await page.keyboard.press(k)
+	expect(await sel()).toHaveLength(1)
+	expect(before).toHaveLength(1)
+	await page.keyboard.press("Delete")
+	expect((await state(page)).nodes).toHaveLength(2)
+})
+
+test("Escape closes the sheet for good: selecting another node later does not bring it back", async ({
+	page,
+}) => {
+	const [a, b] = await place(page, [
+		[300, 300],
+		[700, 500],
+	])
+	await page.keyboard.press("Escape")
+	const pa = await at(page, a)
+	await page.mouse.dblclick(pa.x, pa.y)
+	await expect(page.locator("#sheet")).toBeVisible()
+	await page.mouse.click(500, 650) // empty: clears the selection
+	await expect(page.locator("#sheet")).toBeHidden()
+	const pb = await at(page, b)
+	await page.mouse.click(pb.x, pb.y)
+	await page.waitForTimeout(500)
+	await expect(page.locator("#sheet")).toBeHidden()
 })
 
 test("dragging a node near another previews, then links on drop, inheriting colour once", async ({
