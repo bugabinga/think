@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+		<meta name="color-scheme" content="light dark" />
+		<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121212" />
+		<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ededed" />
+		<meta name="description" content="An infinite canvas for thinking in nodes and links." />
+		<link rel="icon" href="/icon.svg" type="image/svg+xml" />
+		<title>think</title>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<div id="hint" class="hint">Tap anywhere to place a node</div>
+		<div class="corner tl">
+			<button type="button" id="undo" aria-label="Undo" title="Undo (Ctrl/Cmd+Z)" disabled></button>
+			<button type="button" id="redo" aria-label="Redo" title="Redo (Shift+Ctrl/Cmd+Z)" disabled></button>
+		</div>
+		<div class="corner tr">
+			<button type="button" id="share" aria-label="Share" title="Copy a link to this canvas"></button>
+		</div>
+		<div class="corner bl">
+			<button type="button" id="help-btn" aria-label="Gestures" title="Gestures"></button>
+		</div>
+		<div id="help" class="card" hidden>
+			<b>Gestures</b>
+			<dl>
+				<dt>Tap empty</dt><dd>New node (if something is selected, the first tap clears it)</dd>
+				<dt>Drag node near node</dt><dd>Preview, drop to link</dd>
+				<dt>Pull fast or hard</dt><dd>Link stretches red, then snaps</dd>
+				<dt>Swipe empty space</dt><dd>Blade: cuts every link it crosses</dd>
+				<dt>Drag unlinked node</dt><dd>Bin appears, drop on it to delete</dd>
+				<dt>Select a link</dt><dd>Group, Depends, Loose, Opposes; flip direction</dd>
+				<dt>Shift-click / long-press</dt><dd>Add to or remove from selection</dd>
+				<dt>Space-drag / 2 fingers</dt><dd>Pan</dd>
+				<dt>Wheel / pinch</dt><dd>Zoom</dd>
+				<dt>Enter</dt><dd>Open the selected node's notes</dd>
+				<dt>Keys</dt><dd>Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z, Del, Esc, Ctrl/Cmd+A</dd>
+			</dl>
+		</div>
+		<div id="panel" class="panel" role="toolbar" aria-label="Selection"></div>
+		<aside id="sheet" class="sheet" hidden aria-label="Node"></aside>
+		<div id="trash" class="trash" aria-hidden="true"></div>
+		<div id="toast" class="toast" role="status" aria-live="polite"></div>
+		<script type="module" src="/src/main.ts"></script>
+	</body>
+</html>

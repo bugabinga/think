@@ -1,0 +1,235 @@
+import type { App } from "../app"
+import { drawIcon, type IconSource, SOURCES } from "../icons"
+import { h, svg } from "./dom"
+import { CLOSE, SMILE } from "./icons"
+import { markdown } from "./markdown"
+
+/** A small canvas showing an icon reference. */
+function iconCanvas(ref: string, color: string, size = 22) {
+	const dpr = Math.min(devicePixelRatio || 1, 2)
+	const c = h("canvas", { width: size * dpr, height: size * dpr, "aria-hidden": "true" })
+	const ctx = c.getContext("2d") as CanvasRenderingContext2D
+	ctx.scale(dpr, dpr)
+	ctx.fillStyle = color
+	drawIcon(ctx, ref, size / 2, size / 2, size, color)
+	return c
+}
+
+const ink = () => getComputedStyle(document.body).color
+
+/**
+ * The node sheet: title, icon and markdown notes of the selected node. All node content is edited here,
+ * never on the canvas. Stays open across selections while a single node is selected.
+ */
+export class Sheet {
+	open = false
+	private node = -1
+	private editing = false
+	private picking = false
+	private source: IconSource = SOURCES[0]
+	private query = ""
+
+	constructor(
+		private el: HTMLElement,
+		private app: App,
+	) {
+		el.addEventListener("keydown", (e) => {
+			if (e.key === "Escape") {
+				e.stopPropagation()
+				this.close()
+			}
+		})
+	}
+
+	toggle() {
+		this.open ? this.close() : this.show()
+	}
+
+	show() {
+		this.open = true
+		this.sync()
+		this.el.querySelector<HTMLInputElement>(".title")?.focus()
+	}
+
+	close() {
+		this.open = false
+		this.editing = this.picking = false
+		this.sync()
+		;(document.activeElement as HTMLElement | null)?.blur()
+	}
+
+	/** Follows the selection; rebuilds when the node changes, leaves focused fields alone otherwise. */
+	sync() {
+		const { selNodes, selLinks, g } = this.app
+		const i = selNodes.size === 1 && !selLinks.size ? (selNodes.values().next().value as number) : -1
+		const visible = this.open && i >= 0 && g.alive(i)
+		this.el.hidden = !visible
+		if (!visible) {
+			this.node = -1
+			return
+		}
+		if (i !== this.node) {
+			this.node = i
+			this.editing = this.picking = false
+			this.build()
+		} else {
+			const t = this.el.querySelector<HTMLInputElement>(".title")
+			if (t && document.activeElement !== t && t.value !== g.title[i]) t.value = g.title[i]
+		}
+	}
+
+	private build() {
+		const i = this.node
+		const { app } = this
+		const g = app.g
+		const title = h("input", {
+			class: "title",
+			value: g.title[i],
+			placeholder: "Title",
+			maxlength: 200,
+			"aria-label": "Title",
+			spellcheck: "false",
+			oninput: (e) => app.setTitle(i, (e.target as HTMLInputElement).value),
+			onkeydown: (e) => {
+				if ((e as KeyboardEvent).key === "Enter") (e.target as HTMLInputElement).blur()
+			},
+		})
+		const iconBtn = h("button", {
+			class: "icon-btn",
+			title: "Icon",
+			"aria-label": "Icon",
+			"aria-expanded": this.picking ? "true" : "false",
+			onclick: () => {
+				this.picking = !this.picking
+				this.build()
+			},
+		})
+		iconBtn.append(g.icon[i] ? iconCanvas(g.icon[i], ink()) : svg(SMILE))
+		const close = h("button", {
+			class: "icon-btn",
+			title: "Close (Esc)",
+			"aria-label": "Close",
+			onclick: () => this.close(),
+		})
+		close.append(svg(CLOSE))
+		const body = h("div", { class: "body" })
+		this.el.replaceChildren(
+			h("header", {}, iconBtn, title, close),
+			...(this.picking ? [this.picker()] : []),
+			body,
+		)
+		this.note(body)
+	}
+
+	private picker() {
+		const { app } = this
+		const i = this.node
+		const grid = h("div", { class: "grid", role: "listbox", "aria-label": "Icons" })
+		const fill = () => {
+			const color = ink()
+			const items = this.source.search(this.query, 240)
+			grid.replaceChildren(
+				...items.map((it) => {
+					const b = h("button", {
+						title: it.label,
+						"aria-label": it.label,
+						role: "option",
+						onclick: () => {
+							app.setIcon(i, it.ref)
+							this.picking = false
+							this.build()
+						},
+					})
+					b.append(iconCanvas(it.ref, color))
+					return b
+				}),
+			)
+		}
+		const search = h("input", {
+			type: "search",
+			placeholder: `Search ${this.source.label.toLowerCase()}`,
+			value: this.query,
+			"aria-label": "Search icons",
+			oninput: (e) => {
+				this.query = (e.target as HTMLInputElement).value
+				fill()
+			},
+		})
+		const tabs = h(
+			"div",
+			{ class: "tabs" },
+			...SOURCES.map((s) =>
+				h(
+					"button",
+					{
+						class: `tool${s === this.source ? " on" : ""}`,
+						onclick: () => {
+							this.source = s
+							this.build()
+						},
+					},
+					s.label,
+				),
+			),
+			h(
+				"button",
+				{
+					class: "tool",
+					onclick: () => {
+						app.setIcon(i, "")
+						this.picking = false
+						this.build()
+					},
+				},
+				"None",
+			),
+		)
+		this.source.load().then(fill)
+		queueMicrotask(() => search.focus())
+		return h("div", { class: "picker" }, tabs, search, grid)
+	}
+
+	private note(body: HTMLElement) {
+		const { app } = this
+		const i = this.node
+		const text = app.g.note[i]
+		if (this.editing) {
+			const ta = h("textarea", {
+				class: "note",
+				placeholder: "Notes, in markdown",
+				"aria-label": "Notes",
+				spellcheck: "true",
+				oninput: (e) => app.setNote(i, (e.target as HTMLTextAreaElement).value),
+				onblur: () => {
+					this.editing = false
+					this.note(body)
+				},
+			})
+			ta.value = text
+			body.replaceChildren(ta)
+			ta.focus()
+			return
+		}
+		const view = h("div", {
+			class: text ? "md" : "md empty",
+			tabindex: 0,
+			role: "button",
+			"aria-label": "Edit notes",
+		})
+		const edit = (e: Event) => {
+			if ((e.target as HTMLElement).closest("a")) return
+			this.editing = true
+			this.note(body)
+		}
+		view.addEventListener("click", edit)
+		view.addEventListener("keydown", (e) => {
+			if (e.key === "Enter") edit(e)
+		})
+		if (!text) view.textContent = "Add notes…"
+		else
+			markdown(text).then((html) => {
+				if (this.node === i && !this.editing) view.innerHTML = html
+			})
+		body.replaceChildren(view)
+	}
+}

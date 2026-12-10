@@ -30,3 +30,15 @@ run = "biome check --write ."
 description = "Unit tests"
 depends = ["install"]
 run = "vitest run"
+
+[tasks.build-web]
+description = "Build the web app into server/dist"
+depends = ["install"]
+run = "vite build"
+sources = ["index.html", "src/**/*", "public/**/*", "vite.config.ts", "package-lock.json"]
+outputs = ["server/dist/index.html"]
+
+[tasks.e2e]
+description = "End-to-end tests in Chromium against the production build"
+depends = ["build-web"]
+run = "playwright test"

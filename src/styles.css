@@ -1,0 +1,564 @@
+/* Calm, serious, an instrument for thinking: nothing decorative. Flat grounds, quiet glass controls. */
+:root {
+	color-scheme: light dark;
+	--bg: light-dark(#ededed, #121212);
+	--ink: light-dark(#121212, #ededed);
+	--mute: light-dark(#5f5f5f, #8a8a8a);
+	--card: light-dark(rgb(254 254 254 / 0.86), rgb(10 10 10 / 0.84));
+	--line: light-dark(rgb(113 113 113 / 0.25), rgb(86 86 86 / 0.55));
+	--field: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.06));
+	--acc: #b63ab6;
+	--danger: light-dark(#f2529a, #ec1274);
+	--vig: light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.55));
+	--shadow: 0 8px 32px rgb(0 0 0 / 0.22), 0 0 0 1px var(--line);
+	--font: "Space Grotesk Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+	--safe-b: max(10px, env(safe-area-inset-bottom));
+}
+* {
+	box-sizing: border-box;
+	min-width: 0;
+}
+html,
+body {
+	margin: 0;
+	height: 100%;
+	overflow: hidden;
+	color: var(--ink);
+	font: 14px / 1.45 var(--font);
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+	-webkit-tap-highlight-color: transparent;
+}
+body {
+	background: radial-gradient(120vmax 90vmax at 50% 45%, transparent 40%, var(--vig)), var(--bg);
+}
+canvas {
+	position: fixed;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	touch-action: none;
+	display: block;
+	z-index: 1;
+}
+button {
+	font: inherit;
+	color: inherit;
+	border: 0;
+	background: transparent;
+	cursor: pointer;
+	padding: 0;
+}
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+	outline: 2px solid var(--acc);
+	outline-offset: 2px;
+}
+svg {
+	display: block;
+}
+[hidden] {
+	/* biome-ignore lint/complexity/noImportantStyles: hidden must beat component display rules */
+	display: none !important;
+}
+
+.glass {
+	background: var(--card);
+	-webkit-backdrop-filter: blur(14px);
+	backdrop-filter: blur(14px);
+	box-shadow: var(--shadow);
+}
+
+/* corner controls: ghostly until hovered */
+.corner {
+	position: fixed;
+	z-index: 2;
+	display: flex;
+	gap: 2px;
+	opacity: 0.32;
+	transition: opacity 0.2s;
+}
+.corner:hover,
+.corner:focus-within {
+	opacity: 1;
+}
+.corner button {
+	width: 40px;
+	height: 40px;
+	border-radius: 10px;
+	display: grid;
+	place-items: center;
+}
+.corner button:hover {
+	background: var(--line);
+}
+.corner button:disabled {
+	opacity: 0.35;
+	cursor: default;
+	background: transparent;
+}
+.corner svg {
+	width: 20px;
+	height: 20px;
+}
+.tl {
+	top: max(10px, env(safe-area-inset-top));
+	left: 10px;
+}
+.tr {
+	top: max(10px, env(safe-area-inset-top));
+	right: 10px;
+}
+.bl {
+	bottom: var(--safe-b);
+	left: 10px;
+}
+
+.hint {
+	position: fixed;
+	inset: 0;
+	z-index: 2;
+	display: grid;
+	place-items: center;
+	pointer-events: none;
+	color: var(--mute);
+	font-size: 15px;
+	letter-spacing: 0.02em;
+	opacity: 0;
+	transition: opacity 0.4s;
+}
+.hint.show {
+	opacity: 1;
+}
+
+/* selection toolbar */
+.panel {
+	position: fixed;
+	z-index: 2;
+	left: 50%;
+	bottom: max(16px, env(safe-area-inset-bottom));
+	transform: translate(-50%, 16px);
+	opacity: 0;
+	pointer-events: none;
+	transition:
+		opacity 0.16s,
+		transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1);
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 4px;
+	align-items: center;
+	padding: 6px 6px 6px 14px;
+	border-radius: 26px;
+	max-width: calc(100vw - 20px);
+}
+/* keep the toolbar clear of an open sheet on wide screens */
+@media (min-width: 641px) {
+	body:has(.sheet:not([hidden])) .panel {
+		left: calc(50% - min(200px, 50vw - 10px) - 5px);
+	}
+}
+.panel.show {
+	opacity: 1;
+	transform: translate(-50%, 0);
+	pointer-events: auto;
+}
+.count {
+	color: var(--mute);
+	margin-right: 6px;
+	white-space: nowrap;
+}
+.row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px;
+}
+.swatch {
+	width: 36px;
+	height: 36px;
+	display: grid;
+	place-items: center;
+	border-radius: 50%;
+}
+.swatch::before {
+	content: "";
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	background: linear-gradient(
+		135deg,
+		color-mix(in srgb, var(--c), #fff 9%),
+		var(--c) 50%,
+		color-mix(in srgb, var(--c), #000 14%)
+	);
+	box-shadow: inset 0 0 0 1px var(--line);
+	transition: transform 0.12s;
+}
+.swatch:hover::before {
+	transform: scale(1.18);
+}
+.swatch.on::before {
+	box-shadow:
+		0 0 0 2px var(--bg),
+		0 0 0 3.5px var(--acc);
+}
+.tool {
+	height: 36px;
+	min-width: 36px;
+	padding: 0 8px;
+	border-radius: 18px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	color: var(--mute);
+}
+.tool svg {
+	width: 28px;
+	height: 12px;
+}
+.tool .sq {
+	width: 18px;
+	height: 18px;
+}
+.tool:hover {
+	color: var(--ink);
+}
+.tool.on {
+	background: var(--line);
+	color: var(--ink);
+}
+.tool.danger:hover {
+	background: var(--danger);
+	color: #fff;
+}
+
+/* bin, shown while dragging an unlinked selection */
+.trash {
+	position: fixed;
+	z-index: 0;
+	left: 50%;
+	bottom: 28px;
+	width: 72px;
+	height: 72px;
+	margin-left: -36px;
+	border-radius: 50%;
+	display: grid;
+	place-items: center;
+	color: var(--mute);
+	transform: scale(0.3);
+	opacity: 0;
+	pointer-events: none;
+	transition:
+		transform 0.18s cubic-bezier(0.3, 1.7, 0.5, 1),
+		opacity 0.12s,
+		background 0.12s,
+		color 0.12s;
+}
+.trash svg {
+	width: 26px;
+	height: 26px;
+}
+.trash.show {
+	opacity: 1;
+	transform: scale(1);
+}
+.trash.hot {
+	transform: scale(1.28);
+	background: var(--danger);
+	color: #fff;
+}
+
+/* side cards: gestures, physics tuning */
+.card {
+	position: fixed;
+	z-index: 3;
+	left: 10px;
+	bottom: calc(var(--safe-b) + 48px);
+	width: min(330px, calc(100vw - 20px));
+	max-height: calc(100vh - 90px);
+	overflow: auto;
+	padding: 14px 16px;
+	border-radius: 16px;
+}
+.card b {
+	display: block;
+	margin-bottom: 8px;
+}
+.card i {
+	display: block;
+	margin: 12px 0 2px;
+	font-style: normal;
+	font-weight: 600;
+}
+.card dl {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: 6px 12px;
+	margin: 0;
+}
+.card dt {
+	color: var(--mute);
+	white-space: nowrap;
+}
+.card dd {
+	margin: 0;
+}
+.card label {
+	display: grid;
+	grid-template-columns: 1fr 3.2em;
+	gap: 2px 8px;
+	margin: 6px 0;
+	color: var(--mute);
+}
+.card input {
+	grid-column: 1 / -1;
+	width: 100%;
+	accent-color: var(--acc);
+}
+.card output {
+	text-align: right;
+	color: var(--ink);
+	font-variant-numeric: tabular-nums;
+}
+.card .btn {
+	margin: 8px 6px 0 0;
+	border-radius: 8px;
+	padding: 8px 12px;
+	background: var(--line);
+}
+
+/* node sheet: title, icon, notes */
+.sheet {
+	position: fixed;
+	z-index: 3;
+	top: 10px;
+	right: 10px;
+	bottom: 10px;
+	width: min(400px, calc(100vw - 20px));
+	display: flex;
+	flex-direction: column;
+	border-radius: 18px;
+	overflow: hidden;
+	-webkit-user-select: text;
+	user-select: text;
+}
+@media (max-width: 640px) {
+	.sheet {
+		top: auto;
+		left: 8px;
+		right: 8px;
+		bottom: 8px;
+		width: auto;
+		height: min(62vh, 520px);
+	}
+}
+.sheet header {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 10px 8px 10px 10px;
+	border-bottom: 1px solid var(--line);
+}
+.sheet .title {
+	flex: 1;
+	font: 600 17px / 1.3 var(--font);
+	color: var(--ink);
+	background: transparent;
+	border: 0;
+	padding: 8px 6px;
+	border-radius: 8px;
+}
+.sheet .title:hover,
+.sheet .title:focus {
+	background: var(--field);
+	outline: none;
+}
+.sheet .icon-btn {
+	width: 40px;
+	height: 40px;
+	border-radius: 10px;
+	display: grid;
+	place-items: center;
+	color: var(--mute);
+	font-size: 22px;
+}
+.sheet .icon-btn:hover {
+	background: var(--field);
+	color: var(--ink);
+}
+.sheet .icon-btn canvas,
+.sheet .icon-btn svg {
+	position: static;
+	width: 22px;
+	height: 22px;
+}
+.sheet .body {
+	flex: 1;
+	overflow: auto;
+	padding: 14px 16px 20px;
+}
+.note {
+	width: 100%;
+	height: 100%;
+	min-height: 12em;
+	resize: none;
+	border: 0;
+	padding: 0;
+	background: transparent;
+	color: var(--ink);
+	font:
+		14px / 1.6 ui-monospace,
+		"SF Mono",
+		Menlo,
+		Consolas,
+		monospace;
+}
+.note:focus {
+	outline: none;
+}
+.empty {
+	color: var(--mute);
+	cursor: text;
+}
+
+/* rendered markdown */
+.md {
+	line-height: 1.6;
+	overflow-wrap: anywhere;
+	cursor: text;
+}
+.md > :first-child {
+	margin-top: 0;
+}
+.md h1,
+.md h2,
+.md h3 {
+	line-height: 1.25;
+	margin: 1.2em 0 0.4em;
+}
+.md h1 {
+	font-size: 1.4em;
+}
+.md h2 {
+	font-size: 1.2em;
+}
+.md h3 {
+	font-size: 1.05em;
+}
+.md a {
+	color: var(--acc);
+}
+.md code {
+	font:
+		0.9em ui-monospace,
+		"SF Mono",
+		Menlo,
+		Consolas,
+		monospace;
+	background: var(--field);
+	border-radius: 4px;
+	padding: 0.1em 0.3em;
+}
+.md pre {
+	background: var(--field);
+	border-radius: 8px;
+	padding: 10px 12px;
+	overflow: auto;
+}
+.md pre code {
+	background: none;
+	padding: 0;
+}
+.md blockquote {
+	margin: 0;
+	padding-left: 12px;
+	border-left: 3px solid var(--line);
+	color: var(--mute);
+}
+.md table {
+	border-collapse: collapse;
+}
+.md th,
+.md td {
+	border: 1px solid var(--line);
+	padding: 4px 8px;
+}
+.md img {
+	max-width: 100%;
+}
+.md hr {
+	border: 0;
+	border-top: 1px solid var(--line);
+}
+
+/* icon picker */
+.picker {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px 12px;
+	border-bottom: 1px solid var(--line);
+}
+.picker input {
+	width: 100%;
+	border: 0;
+	border-radius: 8px;
+	padding: 8px 10px;
+	background: var(--field);
+	color: var(--ink);
+	font: inherit;
+}
+.picker .tabs {
+	display: flex;
+	gap: 4px;
+}
+.picker .grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+	max-height: 196px;
+	overflow: auto;
+}
+.picker .grid button {
+	height: 38px;
+	border-radius: 8px;
+	display: grid;
+	place-items: center;
+	font-size: 22px;
+}
+.picker .grid button:hover {
+	background: var(--field);
+}
+.picker .grid canvas {
+	position: static;
+	width: 22px;
+	height: 22px;
+}
+
+.toast {
+	position: fixed;
+	z-index: 4;
+	left: 50%;
+	top: max(14px, env(safe-area-inset-top));
+	transform: translate(-50%, -8px);
+	padding: 8px 14px;
+	border-radius: 18px;
+	opacity: 0;
+	pointer-events: none;
+	transition:
+		opacity 0.2s,
+		transform 0.2s;
+	white-space: nowrap;
+}
+.toast.show {
+	opacity: 1;
+	transform: translate(-50%, 0);
+	pointer-events: auto;
+}
+.toast button {
+	margin-left: 10px;
+	color: var(--acc);
+	font-weight: 600;
+}

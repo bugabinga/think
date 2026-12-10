@@ -1,0 +1,193 @@
+import { expect, test } from "@playwright/test"
+import { at, drag, link, open, place, settle, state } from "./helpers"
+
+test.beforeEach(async ({ page }) => {
+	const errors = await open(page)
+	;(page as unknown as { errors: string[] }).errors = errors
+})
+test.afterEach(async ({ page }) => {
+	expect((page as unknown as { errors: string[] }).errors).toEqual([])
+})
+
+test("tap places a node; with a selection, the first tap only deselects", async ({ page }) => {
+	await expect(page.locator("#hint")).toHaveClass(/show/)
+	const [a] = await place(page, [[600, 400]])
+	await expect(page.locator("#hint")).not.toHaveClass(/show/)
+	const p = await at(page, a)
+	await page.mouse.click(p.x, p.y)
+	expect((await state(page)).sel).toEqual([a])
+	await page.mouse.click(300, 300)
+	expect((await state(page)).nodes).toHaveLength(1)
+	expect((await state(page)).sel).toEqual([])
+	await page.mouse.click(300, 300)
+	expect((await state(page)).nodes).toHaveLength(2)
+})
+
+test("dragging a node near another previews, then links on drop, inheriting colour once", async ({
+	page,
+}) => {
+	const [a, b] = await place(page, [
+		[600, 400],
+		[300, 300],
+	])
+	const pa = await at(page, a)
+	await page.mouse.click(pa.x, pa.y)
+	await page.locator(".swatch").nth(3).click()
+	await page.mouse.click(900, 700) // deselect
+	const pb = await at(page, b)
+	await page.mouse.move(pb.x, pb.y)
+	await page.mouse.down()
+	for (let k = 1; k <= 15; k++)
+		await page.mouse.move(pb.x + ((pa.x - 70 - pb.x) * k) / 15, pb.y + ((pa.y - pb.y) * k) / 15)
+	expect(await page.evaluate(() => window.think.app.candidate)).toBe(a)
+	await page.mouse.up()
+	const s = await state(page)
+	expect(s.links).toEqual([[b, a, 0]])
+	expect(await page.evaluate((b) => window.think.app.g.color[b], b)).toBe(3)
+})
+
+/** Hub with three spokes. */
+async function star(page: import("@playwright/test").Page) {
+	const [hub, ...spokes] = await place(page, [
+		[600, 400],
+		[350, 250],
+		[850, 250],
+		[600, 680],
+	])
+	for (const s of spokes) await link(page, s, hub)
+	await settle(page)
+	expect((await state(page)).links).toHaveLength(3)
+	return hub
+}
+
+test("a slow drag pulls linked nodes along; a fast yank tears the links", async ({ page }) => {
+	const hub = await star(page)
+	const p = await at(page, hub)
+	await drag(page, p, { x: p.x + 200, y: p.y }, 60, 30)
+	await settle(page)
+	expect((await state(page)).links).toHaveLength(3)
+	const q = await at(page, hub)
+	await drag(page, q, { x: q.x - 700, y: q.y + 300 }, 6, 16)
+	await page.waitForTimeout(300)
+	expect((await state(page)).links).toHaveLength(0)
+})
+
+test("a blade swipe across empty space cuts the links it crosses; undo restores them", async ({ page }) => {
+	const hub = await star(page)
+	const p = await at(page, hub)
+	await drag(page, { x: p.x - 140, y: p.y - 40 }, { x: p.x + 140, y: p.y - 40 }, 12)
+	const s = await state(page)
+	expect(s.links.length).toBeLessThan(3)
+	await page.keyboard.press("Control+z")
+	expect((await state(page)).links).toHaveLength(3)
+	await page.keyboard.press("Control+Shift+z")
+	expect((await state(page)).links).toEqual(s.links)
+})
+
+test("an unlinked node dropped on the bin is deleted; linked nodes get no bin", async ({ page }) => {
+	const [a] = await place(page, [[500, 300]])
+	const p = await at(page, a)
+	await page.mouse.move(p.x, p.y)
+	await page.mouse.down()
+	await page.mouse.move(p.x + 20, p.y + 20, { steps: 3 })
+	await expect(page.locator("#trash")).toHaveClass(/show/)
+	await page.mouse.move(600, 800 - 64, { steps: 8 })
+	await expect(page.locator("#trash")).toHaveClass(/hot/)
+	await page.mouse.up()
+	expect((await state(page)).nodes).toHaveLength(0)
+	await expect(page.locator("#trash")).not.toHaveClass(/show/)
+	// undo brings it back at its original place, in one step
+	await page.locator("#undo").click()
+	expect((await state(page)).nodes).toEqual([a])
+	const hub = await star(page)
+	const q = await at(page, hub)
+	await page.mouse.move(q.x, q.y)
+	await page.mouse.down()
+	await page.mouse.move(q.x + 20, q.y, { steps: 3 })
+	await expect(page.locator("#trash")).not.toHaveClass(/show/)
+	await page.mouse.up()
+})
+
+test("drag and link is one undo step", async ({ page }) => {
+	const [a, b] = await place(page, [
+		[600, 400],
+		[300, 300],
+	])
+	const before = await at(page, b)
+	await link(page, b, a)
+	expect((await state(page)).links).toHaveLength(1)
+	await page.keyboard.press("Control+z")
+	expect((await state(page)).links).toHaveLength(0)
+	const after = await at(page, b)
+	expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(2)
+})
+
+test("shift-click selects several; dropping the group near a node links all of them to it", async ({
+	page,
+}) => {
+	const [t, a, b] = await place(page, [
+		[700, 400],
+		[300, 300],
+		[300, 500],
+	])
+	const pa = await at(page, a)
+	const pb = await at(page, b)
+	await page.mouse.click(pa.x, pa.y)
+	await page.keyboard.down("Shift")
+	await page.mouse.click(pb.x, pb.y)
+	await page.keyboard.up("Shift")
+	expect((await state(page)).sel.sort()).toEqual([a, b].sort())
+	const pt = await at(page, t)
+	await drag(page, pa, { x: pt.x - 75, y: pt.y - 60 })
+	const links = (await state(page)).links.map(([x, y]) => [x, y].sort().join())
+	expect(links.sort()).toEqual([[a, t].sort().join(), [b, t].sort().join()].sort())
+})
+
+test("Delete removes the selection, Escape clears it, Ctrl+A selects all", async ({ page }) => {
+	const [a, b] = await place(page, [
+		[400, 400],
+		[800, 400],
+	])
+	await page.keyboard.press("Control+a")
+	expect((await state(page)).sel.sort()).toEqual([a, b].sort())
+	await page.keyboard.press("Escape")
+	expect((await state(page)).sel).toEqual([])
+	const p = await at(page, a)
+	await page.mouse.click(p.x, p.y)
+	await page.keyboard.press("Delete")
+	expect((await state(page)).nodes).toEqual([b])
+})
+
+test("space-drag pans, the wheel zooms about the cursor", async ({ page }) => {
+	const [a] = await place(page, [[600, 400]])
+	await page.keyboard.down("Space")
+	await drag(page, { x: 600, y: 400 }, { x: 400, y: 300 }, 5)
+	await page.keyboard.up("Space")
+	const p = await at(page, a)
+	expect(p.x).toBeCloseTo(400, 0)
+	expect(p.y).toBeCloseTo(300, 0)
+	await page.mouse.move(p.x, p.y)
+	await page.mouse.wheel(0, -100)
+	const s = await state(page)
+	expect(s.view.z).toBeGreaterThan(1.1)
+	const q = await at(page, a)
+	expect(q.x).toBeCloseTo(400, 0)
+	expect((await state(page)).nodes).toHaveLength(1)
+})
+
+test("the canvas survives a reload", async ({ page }) => {
+	const [a, b] = await place(page, [
+		[600, 400],
+		[300, 300],
+	])
+	await link(page, b, a)
+	await settle(page)
+	const before = await state(page)
+	await page.evaluate(() => dispatchEvent(new Event("pagehide")))
+	await page.waitForTimeout(200)
+	await page.reload()
+	await page.waitForFunction(() => window.think?.app.g.nodeCount === 2)
+	const after = await state(page)
+	expect(after.links).toEqual(before.links)
+	expect(after.nodes).toEqual(before.nodes)
+})
