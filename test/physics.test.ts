@@ -1,0 +1,150 @@
+import { describe, expect, it } from "vitest"
+import { load } from "../src/core/doc"
+import { F, Graph, Link } from "../src/core/graph"
+import { Simulation, STEP } from "../src/core/physics"
+import { generate } from "./gen"
+import { metrics } from "./metrics"
+
+function sim(name: string, seed: number, steps: number) {
+	const g = new Graph()
+	load(g, generate(name, seed))
+	const s = new Simulation(g)
+	let speed = 0
+	for (let i = 0; i < steps; i++) speed = s.step(STEP)
+	return { g, s, speed, ...metrics(g) }
+}
+
+/** Measured averages (seeds 4-7) were: tree 0.8, clusters 15, smallworld 32, dense 207, grid 0, big 789. */
+describe("untangling", () => {
+	const cases: [string, number, number][] = [
+		["tree", 4, 3600],
+		["clusters", 30, 3600],
+		["smallworld", 55, 3600],
+		["dense", 260, 3600],
+		["grid", 3, 3600],
+	]
+	for (const [name, maxCrossings, steps] of cases)
+		it(`${name}: few crossings, no overlaps, nearly still after cooling`, () => {
+			for (const seed of [4, 5]) {
+				const r = sim(name, seed, steps)
+				expect(r.crossings).toBeLessThanOrEqual(maxCrossings)
+				expect(r.overlap).toBeLessThanOrEqual(1)
+				expect(r.speed).toBeLessThan(10)
+			}
+		})
+	it("big: 600 nodes untangle far better than random", () => {
+		const r = sim("big", 4, 3600)
+		expect(r.crossings).toBeLessThan(1000)
+		expect(r.overlap).toBeLessThanOrEqual(3)
+		expect(r.speed).toBeLessThan(150)
+		expect(r.s.exhausted).toBe(true)
+	})
+})
+
+/** Hub with three spokes, settled. */
+function star() {
+	const g = new Graph()
+	const hub = g.addNode(0, 0)
+	for (const [x, y] of [
+		[-90, 0],
+		[90, 0],
+		[0, 90],
+	]) {
+		const i = g.addNode(x, y)
+		g.addLink(hub, i)
+	}
+	const s = new Simulation(g)
+	for (let i = 0; i < 600; i++) s.step(STEP)
+	return { g, s, hub }
+}
+
+/** Moves the pinned node by (dx, dy) over `seconds`. */
+function drag(g: Graph, s: Simulation, i: number, dx: number, dy: number, seconds: number) {
+	g.flags[i] |= F.Pinned
+	const n = Math.round(seconds / STEP)
+	for (let k = 0; k < n; k++) {
+		g.x[i] += dx / n
+		g.y[i] += dy / n
+		s.step(STEP)
+	}
+	g.flags[i] &= ~F.Pinned
+}
+
+describe("dragging", () => {
+	it("a slow drag pulls linked nodes along", () => {
+		const { g, s, hub } = star()
+		drag(g, s, hub, 400, 0, 2)
+		expect(g.linkCount).toBe(3)
+		for (let e = 0; e < g.linkEnd; e++) expect(Math.abs(g.x[g.b[e]] - g.x[hub])).toBeLessThan(250)
+	})
+	it("a fast yank tears links, and reports each tear", () => {
+		const { g, s, hub } = star()
+		const torn: number[] = []
+		s.onTear = (e) => torn.push(e)
+		drag(g, s, hub, -900, 400, 0.12)
+		expect(g.linkCount).toBe(0)
+		expect(torn).toHaveLength(3)
+	})
+	it("links inside the dragged set never tear", () => {
+		const { g, s } = star()
+		for (let i = 0; i < g.nodeEnd; i++) g.flags[i] |= F.Pinned
+		for (let k = 0; k < 20; k++) {
+			for (let i = 0; i < g.nodeEnd; i++) g.x[i] += i === 0 ? 300 : 0
+			s.step(STEP)
+		}
+		expect(g.linkCount).toBe(3)
+	})
+})
+
+describe("forces", () => {
+	it("unlinked nodes never move", () => {
+		const g = new Graph()
+		g.addNode(0, 0)
+		g.addNode(10, 0)
+		const s = new Simulation(g)
+		for (let i = 0; i < 100; i++) expect(s.step(STEP)).toBe(0)
+		expect([g.x[0], g.x[1]]).toEqual([0, 10])
+	})
+	it("a dragged unlinked node exerts no force on linked ones", () => {
+		const g = new Graph()
+		const a = g.addNode(-48, 0)
+		const b = g.addNode(48, 0)
+		g.addLink(a, b)
+		const s = new Simulation(g)
+		for (let i = 0; i < 600; i++) s.step(STEP)
+		const before = [g.x[a], g.y[a], g.x[b], g.y[b]]
+		const free = g.addNode(0, 4)
+		g.flags[free] |= F.Pinned
+		for (let i = 0; i < 120; i++) s.step(STEP)
+		expect([g.x[a], g.y[a], g.x[b], g.y[b]].map((v, k) => Math.abs(v - before[k]))).toEqual(
+			expect.arrayContaining([expect.any(Number)]),
+		)
+		for (const [v, k] of [g.x[a], g.y[a], g.x[b], g.y[b]].map((v, k) => [v, k]))
+			expect(Math.abs(v - before[k])).toBeLessThan(0.5)
+	})
+	it("a link lying on an unlinked node moves off it", () => {
+		const g = new Graph()
+		const a = g.addNode(-130, 0)
+		const b = g.addNode(130, 0)
+		const c = g.addNode(0, 0)
+		g.addLink(a, b, Link.Loose)
+		const s = new Simulation(g)
+		for (let i = 0; i < 1200; i++) s.step(STEP)
+		expect(Math.abs(g.y[a])).toBeGreaterThan(50)
+		expect([g.x[c], g.y[c]]).toEqual([0, 0])
+	})
+	it("link types settle at increasing distances", () => {
+		const dist = (t: Link) => {
+			const g = new Graph()
+			g.addLink(g.addNode(0, 0), g.addNode(200, 0), t)
+			const s = new Simulation(g)
+			for (let i = 0; i < 2400; i++) s.step(STEP)
+			return Math.hypot(g.x[1] - g.x[0], g.y[1] - g.y[0])
+		}
+		const d = [Link.Group, Link.Depends, Link.Loose].map(dist)
+		expect(d[0]).toBeLessThan(d[1])
+		expect(d[1]).toBeLessThan(d[2])
+		// opposes only pushes: starting far apart, it stays put
+		expect(dist(Link.Opposes)).toBeGreaterThan(199)
+	})
+})

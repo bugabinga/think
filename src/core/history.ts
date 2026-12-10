@@ -1,0 +1,32 @@
+import type { Doc } from "./doc"
+
+/** Unbounded undo/redo over whole-document snapshots. Strings are shared between snapshots, so they are cheap. */
+export class History {
+	private past: Doc[] = []
+	private future: Doc[] = []
+
+	/** Records the state before a change. */
+	push(before: Doc) {
+		this.past.push(before)
+		this.future.length = 0
+	}
+
+	undo(current: Doc): Doc | undefined {
+		const d = this.past.pop()
+		if (d) this.future.push(current)
+		return d
+	}
+
+	redo(current: Doc): Doc | undefined {
+		const d = this.future.pop()
+		if (d) this.past.push(current)
+		return d
+	}
+
+	get canUndo() {
+		return this.past.length > 0
+	}
+	get canRedo() {
+		return this.future.length > 0
+	}
+}

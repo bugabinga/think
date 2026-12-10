@@ -1,0 +1,104 @@
+import { F, type Graph, type Link } from "./graph"
+
+/**
+ * The serialised canvas, used for undo history, local persistence and share links.
+ * Compact tuples keep share links short. Version 1.
+ */
+export interface Doc {
+	v: 1
+	nodes: NodeRec[]
+	links: LinkRec[]
+	view?: View
+}
+/** id, x, y, colour, flags (user colour / linked), title, icon, note. Trailing empty strings are omitted. */
+export type NodeRec = [number, number, number, number, number, string?, string?, string?]
+/** source, target, type */
+export type LinkRec = [number, number, Link]
+export interface View {
+	x: number
+	y: number
+	z: number
+}
+
+export const LIMITS = {
+	nodes: 50_000,
+	links: 200_000,
+	title: 200,
+	icon: 80,
+	note: 100_000,
+	colors: 8,
+	coord: 1e7,
+}
+const KEPT_FLAGS = F.UserColor | F.Linked
+
+const round = (v: number) => Math.round(v * 10) / 10
+
+export function toDoc(g: Graph, view?: View): Doc {
+	const nodes: NodeRec[] = []
+	const links: LinkRec[] = []
+	for (let i = 0; i < g.nodeEnd; i++) {
+		if (!g.alive(i)) continue
+		const r: NodeRec = [i, round(g.x[i]), round(g.y[i]), g.color[i], g.flags[i] & KEPT_FLAGS]
+		const text = [g.title[i], g.icon[i], g.note[i]]
+		while (text.length && !text[text.length - 1]) text.pop()
+		r.push(...text)
+		nodes.push(r)
+	}
+	for (let e = 0; e < g.linkEnd; e++) if (g.linkAlive[e]) links.push([g.a[e], g.b[e], g.type[e] as Link])
+	return view ? { v: 1, nodes, links, view: { ...view } } : { v: 1, nodes, links }
+}
+
+/** Replaces the graph's contents with the document's. Node ids are kept, so undo preserves identity. */
+export function load(g: Graph, doc: Doc) {
+	g.clear()
+	for (const [id, x, y, color, flags, title, icon, note] of doc.nodes) {
+		g.addNode(x, y, id)
+		g.color[id] = color
+		g.flags[id] |= flags & KEPT_FLAGS
+		g.title[id] = title ?? ""
+		g.icon[id] = icon ?? ""
+		g.note[id] = note ?? ""
+	}
+	for (const [a, b, t] of doc.links) if (g.alive(a) && g.alive(b)) g.addLink(a, b, t)
+}
+
+const isInt = (v: unknown, lo: number, hi: number): v is number =>
+	typeof v === "number" && Number.isInteger(v) && v >= lo && v < hi
+const isNum = (v: unknown, lim: number): v is number =>
+	typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= lim
+const isStr = (v: unknown, max: number) => v === undefined || (typeof v === "string" && v.length <= max)
+
+/** Validates untrusted input (storage, share links). Returns null unless it is a well-formed Doc. */
+export function parseDoc(input: unknown): Doc | null {
+	if (!input || typeof input !== "object") return null
+	const d = input as Record<string, unknown>
+	if (d.v !== 1 || !Array.isArray(d.nodes) || !Array.isArray(d.links)) return null
+	if (d.nodes.length > LIMITS.nodes || d.links.length > LIMITS.links) return null
+	const ids = new Set<number>()
+	for (const r of d.nodes as unknown[]) {
+		if (!Array.isArray(r) || r.length < 5 || r.length > 8) return null
+		const [id, x, y, c, f, title, icon, note] = r
+		if (!isInt(id, 0, LIMITS.nodes * 4) || ids.has(id)) return null
+		if (!isNum(x, LIMITS.coord) || !isNum(y, LIMITS.coord)) return null
+		if (!isInt(c, 0, LIMITS.colors) || !isInt(f, 0, 256)) return null
+		if (!isStr(title, LIMITS.title) || !isStr(icon, LIMITS.icon) || !isStr(note, LIMITS.note)) return null
+		ids.add(id)
+	}
+	for (const r of d.links as unknown[]) {
+		if (!Array.isArray(r) || r.length !== 3) return null
+		const [a, b, t] = r
+		if (!ids.has(a) || !ids.has(b) || a === b || !isInt(t, 0, 4)) return null
+	}
+	if (d.view !== undefined) {
+		const v = d.view as Record<string, unknown>
+		if (
+			!v ||
+			!isNum(v.x, LIMITS.coord) ||
+			!isNum(v.y, LIMITS.coord) ||
+			!isNum(v.z, 100) ||
+			(v.z as number) <= 0
+		)
+			return null
+	}
+	return d as unknown as Doc
+}

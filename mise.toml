@@ -1,0 +1,32 @@
+[tools]
+node = "26"
+go = "1.27"
+
+[env]
+_.path = ["node_modules/.bin"]
+
+[tasks.install]
+description = "Install npm dependencies"
+run = "npm ci --no-audit --no-fund"
+sources = ["package.json", "package-lock.json"]
+outputs = ["node_modules/.package-lock.json"]
+
+[tasks.dev]
+description = "Run the app with hot reload (no share server)"
+depends = ["install"]
+run = "vite"
+
+[tasks.lint]
+description = "Type-check and lint"
+depends = ["install"]
+run = ["tsc", "biome check ."]
+
+[tasks.fmt]
+description = "Format and fix lint issues"
+depends = ["install"]
+run = "biome check --write ."
+
+[tasks.test]
+description = "Unit tests"
+depends = ["install"]
+run = "vitest run"

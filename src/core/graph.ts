@@ -1,0 +1,211 @@
+/**
+ * The graph: nodes and links in struct-of-arrays form, so the physics loop touches flat typed arrays only.
+ * Slots are recycled through free lists; `alive` marks which slots are in use.
+ */
+
+export const Link = { Group: 0, Depends: 1, Loose: 2, Opposes: 3 } as const
+export type Link = (typeof Link)[keyof typeof Link]
+export const LINK_NAMES = ["Group", "Depends", "Loose", "Opposes"] as const
+
+/** Node flags. */
+export const F = {
+	Alive: 1,
+	/** Colour was chosen by the user: inheritance never overrides it. */
+	UserColor: 2,
+	/** Has been linked at least once: inheritance already happened. */
+	Linked: 4,
+	/** Held by the pointer: physics moves it only through the drag. */
+	Pinned: 8,
+} as const
+
+export const NODE_SIZE = 52
+
+const grow = <T extends Float64Array | Float32Array | Int32Array | Uint8Array>(
+	Ctor: { new (n: number): T },
+	old: T | undefined,
+	n: number,
+): T => {
+	const a = new Ctor(n)
+	if (old) a.set(old)
+	return a
+}
+
+export class Graph {
+	/** Node slots in use are below `nodeEnd`. */
+	nodeEnd = 0
+	x!: Float64Array
+	y!: Float64Array
+	vx!: Float32Array
+	vy!: Float32Array
+	/** Half extents of the node's shape. Circles: w = h. */
+	hw!: Float32Array
+	hh!: Float32Array
+	color!: Uint8Array
+	flags!: Uint8Array
+	degree!: Int32Array
+	title: string[] = []
+	icon: string[] = []
+	note: string[] = []
+
+	linkEnd = 0
+	a!: Int32Array
+	b!: Int32Array
+	type!: Uint8Array
+	linkAlive!: Uint8Array
+
+	/** Bumped on every structural change (links added, removed, retyped or flipped). */
+	topology = 0
+
+	private freeNodes: number[] = []
+	private freeLinks: number[] = []
+	private byPair = new Map<number, number>()
+
+	constructor() {
+		this.growNodes(256)
+		this.growLinks(512)
+	}
+
+	get nodeCapacity() {
+		return this.x.length
+	}
+	get linkCapacity() {
+		return this.a.length
+	}
+
+	private growNodes(n: number) {
+		this.x = grow(Float64Array, this.x, n)
+		this.y = grow(Float64Array, this.y, n)
+		this.vx = grow(Float32Array, this.vx, n)
+		this.vy = grow(Float32Array, this.vy, n)
+		this.hw = grow(Float32Array, this.hw, n)
+		this.hh = grow(Float32Array, this.hh, n)
+		this.color = grow(Uint8Array, this.color, n)
+		this.flags = grow(Uint8Array, this.flags, n)
+		this.degree = grow(Int32Array, this.degree, n)
+	}
+
+	private growLinks(n: number) {
+		this.a = grow(Int32Array, this.a, n)
+		this.b = grow(Int32Array, this.b, n)
+		this.type = grow(Uint8Array, this.type, n)
+		this.linkAlive = grow(Uint8Array, this.linkAlive, n)
+	}
+
+	alive(i: number) {
+		return (this.flags[i] & F.Alive) !== 0
+	}
+
+	radius(i: number) {
+		return Math.max(this.hw[i], this.hh[i])
+	}
+
+	addNode(x: number, y: number, at?: number): number {
+		let i: number
+		if (at !== undefined) {
+			i = at
+			if (i >= this.nodeEnd) {
+				for (let k = this.nodeEnd; k < i; k++) this.freeNodes.push(k)
+				this.nodeEnd = i + 1
+			} else {
+				const k = this.freeNodes.indexOf(i)
+				if (k < 0) throw new Error(`node slot ${i} in use`)
+				this.freeNodes.splice(k, 1)
+			}
+		} else i = this.freeNodes.pop() ?? this.nodeEnd++
+		while (i >= this.nodeCapacity) this.growNodes(this.nodeCapacity * 2)
+		this.x[i] = x
+		this.y[i] = y
+		this.vx[i] = this.vy[i] = 0
+		this.hw[i] = this.hh[i] = NODE_SIZE / 2
+		this.color[i] = 0
+		this.flags[i] = F.Alive
+		this.degree[i] = 0
+		this.title[i] = this.icon[i] = this.note[i] = ""
+		return i
+	}
+
+	removeNode(i: number) {
+		if (!this.alive(i)) return
+		for (let e = 0; e < this.linkEnd; e++)
+			if (this.linkAlive[e] && (this.a[e] === i || this.b[e] === i)) this.removeLink(e)
+		this.flags[i] = 0
+		this.title[i] = this.icon[i] = this.note[i] = ""
+		this.freeNodes.push(i)
+	}
+
+	linkBetween(a: number, b: number): number {
+		return this.byPair.get(pairKey(a, b)) ?? -1
+	}
+
+	/** Adds a link; returns -1 for a self link or when the pair is already linked. */
+	addLink(a: number, b: number, type: Link = Link.Group): number {
+		const k = pairKey(a, b)
+		if (a === b || this.byPair.has(k)) return -1
+		const e = this.freeLinks.pop() ?? this.linkEnd++
+		while (e >= this.linkCapacity) this.growLinks(this.linkCapacity * 2)
+		this.a[e] = a
+		this.b[e] = b
+		this.type[e] = type
+		this.linkAlive[e] = 1
+		this.byPair.set(k, e)
+		this.degree[a]++
+		this.degree[b]++
+		this.topology++
+		return e
+	}
+
+	removeLink(e: number) {
+		if (!this.linkAlive[e]) return
+		this.linkAlive[e] = 0
+		this.byPair.delete(pairKey(this.a[e], this.b[e]))
+		for (const i of [this.a[e], this.b[e]]) if (--this.degree[i] === 0) this.vx[i] = this.vy[i] = 0
+		this.freeLinks.push(e)
+		this.topology++
+	}
+
+	setType(e: number, t: Link) {
+		if (this.type[e] === t) return
+		this.type[e] = t
+		this.topology++
+	}
+
+	flip(e: number) {
+		const a = this.a[e]
+		this.a[e] = this.b[e]
+		this.b[e] = a
+		this.topology++
+	}
+
+	clear() {
+		this.flags.fill(0)
+		this.linkAlive.fill(0)
+		this.degree.fill(0)
+		this.byPair.clear()
+		this.freeNodes = []
+		this.freeLinks = []
+		this.nodeEnd = this.linkEnd = 0
+		this.title = []
+		this.icon = []
+		this.note = []
+		this.topology++
+	}
+
+	get nodeCount() {
+		return this.nodeEnd - this.freeNodes.length
+	}
+	get linkCount() {
+		return this.linkEnd - this.freeLinks.length
+	}
+
+	/** One-time inheritance on a node's first link: an unlinked node without a user colour takes its partner's. */
+	inherit(a: number, b: number) {
+		const fa = !(this.flags[a] & (F.Linked | F.UserColor))
+		const fb = !(this.flags[b] & (F.Linked | F.UserColor))
+		if (fa && this.color[b]) this.color[a] = this.color[b]
+		else if (fb && this.color[a]) this.color[b] = this.color[a]
+		this.flags[a] |= F.Linked
+		this.flags[b] |= F.Linked
+	}
+}
+
+const pairKey = (a: number, b: number) => (a < b ? a * 0x100000 + b : b * 0x100000 + a)

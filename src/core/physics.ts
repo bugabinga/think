@@ -1,0 +1,374 @@
+import { type Config, config, typeParams } from "./config"
+import { F, type Graph, Link } from "./graph"
+import { type Topology, topology } from "./topology"
+
+export const STEP = 1 / 120
+/** Spatial hash: buckets and cell size (px). */
+const BUCKETS = 4096
+const CELL = 160
+const hash = (x: number, y: number) => (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) & (BUCKETS - 1)
+const cell = (v: number) => Math.floor(v / CELL)
+/** Velocity clamp, px/s. */
+const MAX_V = 4000
+/** Strain above 1 must last this long (s) before a link tears. */
+const TEAR_HOLD = 0.05
+/** Free (unlinked) nodes repel linked ones only within this range, so clusters don't drift away from them. */
+const NEAR = 170
+const LINK_GAP = 22
+/** Cooling: after COOL_DELAY s without interaction, damping rises by up to COOL_DAMPING over COOL_TIME s. */
+const COOL_DELAY = 2
+const COOL_TIME = 8
+const COOL_DAMPING = 12
+/** After this long without interaction the layout counts as settled, even if crowded nodes still creep. */
+const EXHAUST = 20
+
+/**
+ * Force simulation over a Graph. Unlinked nodes never move on their own; pinned (dragged) nodes are moved
+ * by the pointer only. Links leaving the pinned set may tear when stretched too far for too long.
+ */
+export class Simulation {
+	cfg: Config
+	/** Per link: stretch relative to its tearing point (1 = tears), for links leaving the dragged set. */
+	strain = new Float32Array(0)
+	topo: Topology = { groups: [], cyclic: new Uint8Array(0) }
+	onTear: (e: number) => void = () => {}
+
+	private topoVersion = -1
+	private hold = new Float32Array(0)
+	private base = new Float32Array(0)
+	private head = new Int32Array(BUCKETS)
+	private next = new Int32Array(0)
+	private linkHead = new Int32Array(BUCKETS)
+	private linkNext = new Int32Array(0)
+	private mid = new Float64Array(0)
+	private midCell = new Int32Array(0)
+	private stepCount = 0
+	/** Seconds since the last interaction. */
+	private idle = 0
+	private seed = 1
+
+	constructor(
+		readonly g: Graph,
+		cfg: Config = config(),
+	) {
+		this.cfg = cfg
+	}
+
+	/** Recomputes derived topology if the graph's structure changed. */
+	sync(): Topology {
+		const g = this.g
+		if (this.strain.length < g.linkCapacity) {
+			const n = g.linkCapacity
+			const keep = (a: Float32Array) => {
+				const b = new Float32Array(n)
+				b.set(a)
+				return b
+			}
+			this.strain = keep(this.strain)
+			this.hold = keep(this.hold)
+			this.base = keep(this.base)
+			this.linkNext = new Int32Array(n)
+			this.mid = new Float64Array(n * 2)
+			this.midCell = new Int32Array(n * 2)
+		}
+		if (this.next.length < g.nodeCapacity) this.next = new Int32Array(g.nodeCapacity)
+		if (this.topoVersion !== g.topology) {
+			this.topoVersion = g.topology
+			this.topo = topology(g)
+		}
+		return this.topo
+	}
+
+	/** Settled for good: long enough without interaction that any remaining motion is a slow creep. */
+	get exhausted() {
+		return this.idle > EXHAUST
+	}
+
+	/** Marks user interaction: undoes cooling, so the layout reacts at full strength. */
+	stir() {
+		this.idle = 0
+	}
+
+	private random() {
+		this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0
+		return this.seed / 4294967296 - 0.5
+	}
+
+	/** Advances by dt seconds; returns the fastest node speed (px/s), for sleeping. */
+	step(dt: number): number {
+		const g = this.g
+		const c = this.cfg
+		const { x, y, vx, vy, flags, degree } = g
+		const { groups } = this.sync()
+		// untangling forces are smooth and costly: run them every other step with twice the dt
+		const slow = (++this.stepCount & 1) === 0
+		const sdt = dt * 2
+		this.buildGrid()
+
+		// springs, and tearing of links pulled out of the dragged set
+		const params = [Link.Group, Link.Depends, Link.Loose, Link.Opposes].map((t) => typeParams(c, t))
+		for (let e = 0; e < g.linkEnd; e++) {
+			if (!g.linkAlive[e]) continue
+			const t = g.type[e] as Link
+			const [lenF, kF, tearF] = params[t]
+			const a = g.a[e]
+			const b = g.b[e]
+			const dx = x[b] - x[a]
+			const dy = y[b] - y[a]
+			const d = Math.hypot(dx, dy) || 0.01
+			const rest = (c.rest + g.radius(a) + g.radius(b)) * lenF
+			const s = (d - rest) / rest
+			const pa = flags[a] & F.Pinned
+			const pb = flags[b] & F.Pinned
+			// resting pre-stretch (from repulsion) doesn't count toward tearing
+			if (pa === pb) this.base[e] = Math.max(s, 0)
+			this.strain[e] = t === Link.Opposes ? 0 : (s - this.base[e]) / (c.tear * tearF)
+			let force = c.spring * kF * (d - rest)
+			if (t === Link.Opposes && force > 0) force = 0 // opposes only pushes
+			const f = (force / d) * dt
+			if (!pa) {
+				vx[a] += dx * f
+				vy[a] += dy * f
+			}
+			if (!pb) {
+				vx[b] -= dx * f
+				vy[b] -= dy * f
+			}
+			if (pa !== pb && this.strain[e] > 1) {
+				this.hold[e] += dt
+				if (this.hold[e] > TEAR_HOLD) {
+					this.hold[e] = 0
+					this.onTear(e)
+					g.removeLink(e)
+				}
+			} else this.hold[e] = pa !== pb ? Math.max(0, this.hold[e] - dt * 2) : 0
+		}
+
+		if (slow && c.freeLink > 0) this.pushLinksOffFreeNodes(c.freeLink * sdt)
+		if (slow && c.linkLink > 0) this.spreadLinks(c.linkLink * sdt * 0.5, c.linkRange)
+
+		if (c.cohesion > 0) {
+			const k = c.cohesion * dt
+			for (const grp of groups) {
+				if (grp.nodes.length < 3) continue
+				let cx = 0
+				let cy = 0
+				for (const i of grp.nodes) {
+					cx += x[i]
+					cy += y[i]
+				}
+				cx /= grp.nodes.length
+				cy /= grp.nodes.length
+				for (const i of grp.nodes)
+					if (!(flags[i] & F.Pinned)) {
+						vx[i] += (cx - x[i]) * k
+						vy[i] += (cy - y[i]) * k
+					}
+			}
+		}
+
+		// node-node repulsion (soft, long range) and collision (hard, short range)
+		const R = c.range
+		const R2 = R * R
+		const near = Math.min(R, NEAR)
+		const span = Math.ceil(R / CELL)
+		const { head, next } = this
+		for (let i = 0; i < g.nodeEnd; i++) {
+			if (!(flags[i] & F.Alive) || flags[i] & F.Pinned || degree[i] === 0) continue
+			const xi = x[i]
+			const yi = y[i]
+			const cx = cell(xi)
+			const cy = cell(yi)
+			const ri = g.radius(i)
+			let ax = 0
+			let ay = 0
+			for (let gx = cx - span; gx <= cx + span; gx++)
+				for (let gy = cy - span; gy <= cy + span; gy++)
+					for (let j = head[hash(gx, gy)]; j !== -1; j = next[j]) {
+						// a dragged unlinked node exerts no force, so it can approach anything freely
+						if (j === i || (flags[j] & F.Pinned && degree[j] === 0)) continue
+						if (cell(x[j]) !== gx || cell(y[j]) !== gy) continue // hash collision
+						let dx = xi - x[j]
+						let dy = yi - y[j]
+						let d2 = dx * dx + dy * dy
+						if (d2 > R2) continue
+						if (d2 < 1e-4) {
+							dx = this.random()
+							dy = this.random()
+							d2 = dx * dx + dy * dy
+						}
+						const d = Math.sqrt(d2)
+						let f = 0
+						if (!(flags[j] & F.Pinned)) {
+							const free = degree[j] === 0
+							const r = free ? near : R
+							if (d < r) {
+								const q = 1 - d / r
+								f += (free ? c.repel * 0.4 : c.repel) * q * q
+							}
+						}
+						const touch = ri + g.radius(j) + 18
+						if (d < touch) f += 70 * (touch - d)
+						ax += (dx / d) * f
+						ay += (dy / d) * f
+					}
+			vx[i] += ax * dt
+			vy[i] += ay * dt
+		}
+
+		this.idle += dt
+		const cooling = Math.min(1, Math.max(0, (this.idle - COOL_DELAY) / COOL_TIME))
+		const damp = Math.exp(-(c.damping + COOL_DAMPING * cooling * cooling) * dt)
+		let maxV = 0
+		for (let i = 0; i < g.nodeEnd; i++) {
+			if (!(flags[i] & F.Alive) || flags[i] & F.Pinned || degree[i] === 0) continue
+			let ux = vx[i] * damp
+			let uy = vy[i] * damp
+			let v = Math.hypot(ux, uy)
+			if (v > MAX_V) {
+				ux *= MAX_V / v
+				uy *= MAX_V / v
+				v = MAX_V
+			}
+			vx[i] = ux
+			vy[i] = uy
+			x[i] += ux * dt
+			y[i] += uy * dt
+			if (v > maxV) maxV = v
+		}
+		return maxV
+	}
+
+	private buildGrid() {
+		const g = this.g
+		this.head.fill(-1)
+		for (let i = 0; i < g.nodeEnd; i++) {
+			if (!g.alive(i)) continue
+			const h = hash(cell(g.x[i]), cell(g.y[i]))
+			this.next[i] = this.head[h]
+			this.head[h] = i
+		}
+	}
+
+	/** A link lying over an unlinked node bends away from it; the node stays put. */
+	private pushLinksOffFreeNodes(k: number) {
+		const g = this.g
+		const { x, y, vx, vy, flags, degree } = g
+		const { head, next } = this
+		for (let e = 0; e < g.linkEnd; e++) {
+			if (!g.linkAlive[e]) continue
+			const a = g.a[e]
+			const b = g.b[e]
+			const ax = x[a]
+			const ay = y[a]
+			const lx = x[b] - ax
+			const ly = y[b] - ay
+			const l2 = lx * lx + ly * ly
+			if (l2 < 1) continue
+			const reach = 26 + LINK_GAP
+			const x0 = cell(Math.min(ax, x[b]) - reach)
+			const x1 = cell(Math.max(ax, x[b]) + reach)
+			const y0 = cell(Math.min(ay, y[b]) - reach)
+			const y1 = cell(Math.max(ay, y[b]) + reach)
+			if ((x1 - x0 + 1) * (y1 - y0 + 1) > 64) continue // very long link: skip
+			for (let gx = x0; gx <= x1; gx++)
+				for (let gy = y0; gy <= y1; gy++)
+					for (let j = head[hash(gx, gy)]; j !== -1; j = next[j]) {
+						if (degree[j] !== 0 || flags[j] & F.Pinned || j === a || j === b) continue
+						if (cell(x[j]) !== gx || cell(y[j]) !== gy) continue
+						const t = ((x[j] - ax) * lx + (y[j] - ay) * ly) / l2
+						if (t < 0.04 || t > 0.96) continue
+						const qx = x[j] - (ax + t * lx)
+						const qy = y[j] - (ay + t * ly)
+						const d = Math.hypot(qx, qy)
+						const reachJ = g.radius(j) + LINK_GAP
+						if (d >= reachJ) continue
+						const f = (k * (reachJ - d)) / reachJ
+						const l = Math.sqrt(l2)
+						// exactly on the line: push along the normal
+						const ux = d > 0.5 ? qx / d : -ly / l
+						const uy = d > 0.5 ? qy / d : lx / l
+						if (!(flags[a] & F.Pinned)) {
+							vx[a] -= ux * f * (1 - t)
+							vy[a] -= uy * f * (1 - t)
+						}
+						if (!(flags[b] & F.Pinned)) {
+							vx[b] -= ux * f * t
+							vy[b] -= uy * f * t
+						}
+					}
+		}
+	}
+
+	/** Link midpoints repel each other: parallel links spread and angles fan out. */
+	private spreadLinks(k: number, range: number) {
+		const g = this.g
+		const { x, y, vx, vy, flags } = g
+		const { linkHead, linkNext, mid, midCell } = this
+		linkHead.fill(-1)
+		for (let e = 0; e < g.linkEnd; e++) {
+			if (!g.linkAlive[e]) continue
+			const mx = (x[g.a[e]] + x[g.b[e]]) * 0.5
+			const my = (y[g.a[e]] + y[g.b[e]]) * 0.5
+			mid[e * 2] = mx
+			mid[e * 2 + 1] = my
+			const cx = cell(mx)
+			const cy = cell(my)
+			midCell[e * 2] = cx
+			midCell[e * 2 + 1] = cy
+			const h = hash(cx, cy)
+			linkNext[e] = linkHead[h]
+			linkHead[h] = e
+		}
+		const R2 = range * range
+		const span = Math.ceil(range / CELL)
+		for (let e = 0; e < g.linkEnd; e++) {
+			if (!g.linkAlive[e]) continue
+			const mx = mid[e * 2]
+			const my = mid[e * 2 + 1]
+			const cx = midCell[e * 2]
+			const cy = midCell[e * 2 + 1]
+			const a = g.a[e]
+			const b = g.b[e]
+			const fa = !(flags[a] & F.Pinned)
+			const fb = !(flags[b] & F.Pinned)
+			for (let gx = cx - span; gx <= cx + span; gx++)
+				for (let gy = cy - span; gy <= cy + span; gy++)
+					for (let o = linkHead[hash(gx, gy)]; o !== -1; o = linkNext[o]) {
+						if (o <= e || midCell[o * 2] !== gx || midCell[o * 2 + 1] !== gy) continue // each pair once
+						let dx = mx - mid[o * 2]
+						let dy = my - mid[o * 2 + 1]
+						let d2 = dx * dx + dy * dy
+						if (d2 > R2) continue
+						if (d2 < 1e-4) {
+							dx = this.random()
+							dy = this.random()
+							d2 = dx * dx + dy * dy
+						}
+						const d = Math.sqrt(d2)
+						const q = 1 - d / range
+						const f = (k * q * q) / d
+						const fx = dx * f
+						const fy = dy * f
+						const oa = g.a[o]
+						const ob = g.b[o]
+						if (fa) {
+							vx[a] += fx
+							vy[a] += fy
+						}
+						if (fb) {
+							vx[b] += fx
+							vy[b] += fy
+						}
+						if (!(flags[oa] & F.Pinned)) {
+							vx[oa] -= fx
+							vy[oa] -= fy
+						}
+						if (!(flags[ob] & F.Pinned)) {
+							vx[ob] -= fx
+							vy[ob] -= fy
+						}
+					}
+		}
+	}
+}
