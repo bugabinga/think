@@ -1,0 +1,2 @@
+# think
+tool for thinking
