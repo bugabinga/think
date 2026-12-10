@@ -12,6 +12,8 @@ const cell = (v: number) => Math.floor(v / CELL)
 const MAX_V = 4000
 /** Strain above 1 must last this long (s) before a link tears. */
 const TEAR_HOLD = 0.02
+/** Seconds a dropped node is held still. */
+const DROP_HOLD = 1
 /** A link must be stretched this much beyond its resting length (relative) for a yank to tear it. */
 const TAUT = 0.15
 /** Free (unlinked) nodes repel linked ones only within this range, so clusters don't drift away from them. */
@@ -94,6 +96,23 @@ export class Simulation {
 		this.idle = 0
 	}
 
+	/** Nodes just dropped, held still a moment while what they pulled along catches up. */
+	private dropped: number[] = []
+	private dropLeft = 0
+
+	/** Holds dropped `nodes` where they are for a moment: a drop lands where it is dropped. */
+	drop(nodes: Iterable<number>) {
+		this.release()
+		this.dropped = [...nodes]
+		for (const i of this.dropped) this.g.flags[i] |= F.Held
+		this.dropLeft = DROP_HOLD
+	}
+
+	private release() {
+		for (const i of this.dropped) this.g.flags[i] &= ~F.Held
+		this.dropped = []
+	}
+
 	private random() {
 		this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0
 		return this.seed / 4294967296 - 0.5
@@ -101,6 +120,10 @@ export class Simulation {
 
 	/** Advances by dt seconds; returns the fastest node speed (px/s), for sleeping. */
 	step(dt: number): number {
+		if (this.dropLeft > 0) {
+			this.dropLeft -= dt
+			if (this.dropLeft <= 0) this.release()
+		}
 		const g = this.g
 		const c = this.cfg
 		const { x, y, vx, vy, flags, degree } = g
@@ -234,9 +257,9 @@ export class Simulation {
 		const damp = Math.exp(-(c.damping + COOL_DAMPING * cooling * cooling) * dt)
 		let maxV = 0
 		for (let i = 0; i < g.nodeEnd; i++) {
-			if (!(flags[i] & F.Alive) || flags[i] & F.Pinned || degree[i] === 0) continue
-			if (flags[i] & F.Held) {
-				vx[i] = vy[i] = 0
+			if (!(flags[i] & F.Alive) || degree[i] === 0) continue
+			if (flags[i] & (F.Pinned | F.Held)) {
+				vx[i] = vy[i] = 0 // held in place: no speed builds up, to carry it off once let go
 				continue
 			}
 			let ux = vx[i] * damp

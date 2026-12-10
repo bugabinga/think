@@ -58,9 +58,13 @@ test("the first change to a shared canvas says it is not saved, and offers to ke
 	await expect(page.locator("#banner")).toBeVisible()
 	await page.mouse.click(300, 600)
 	await expect(page.locator("#toast")).toContainText("not saved unless you keep it")
-	await page.locator("#toast").getByRole("button", { name: "Keep as mine" }).click()
+	await page.locator("#keep").click()
 	await expect(page.locator("#banner")).toBeHidden()
 	await expect.poll(() => stored(page)).toEqual(["SHARED", ""])
+	// keeping replaced your own canvas: undo brings it back, later as well
+	await page.waitForTimeout(500)
+	await page.keyboard.press("Control+z")
+	await expect.poll(() => stored(page)).toEqual(["mine"])
 })
 
 test("opening a share in a tab with undo history changes nothing, so warns of nothing", async ({
@@ -178,6 +182,18 @@ test("a reload shows the layout exactly as it was left", async ({ page }) => {
 	await page.waitForFunction(() => window.think?.app.g.nodeCount === 6)
 	await page.waitForTimeout(1500)
 	expect(await where()).toEqual(before)
+})
+
+test("a view zoomed and left alone is there after a reload", async ({ page }) => {
+	await canvas(page, ["one"])
+	await page.mouse.move(600, 400)
+	await page.mouse.wheel(0, 600)
+	const z = await page.evaluate(() => window.think.app.view.z)
+	expect(z).toBeLessThan(0.9)
+	await page.waitForTimeout(2500)
+	await page.reload()
+	await page.waitForFunction(() => window.think?.app.g.nodeCount === 1)
+	expect(await page.evaluate(() => window.think.app.view.z)).toBeCloseTo(z, 3)
 })
 
 test("a tab whose view only moved still follows another tab's saves", async ({ page, context }) => {

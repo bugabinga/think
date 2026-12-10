@@ -154,6 +154,7 @@ svg {
 	align-items: center;
 	padding: 6px 6px 6px 14px;
 	border-radius: 26px;
+	width: max-content; /* one row while it fits: centred by a 50% left, it would otherwise wrap at half width */
 	max-width: calc(100vw - 20px);
 }
 /* keep the toolbar clear of an open sheet on wide screens */
@@ -242,6 +243,9 @@ svg {
 	}
 	.panel:has(.swatch) .count {
 		display: none; /* colours need the room; link tools keep their label */
+	}
+	body:has(.panel.show) .bl {
+		visibility: hidden; /* the toolbar needs the width; help is back once nothing is selected */
 	}
 	.row {
 		flex-wrap: nowrap;
@@ -658,7 +662,10 @@ svg {
 	text-align: center;
 	transform-origin: 0 0;
 	caret-color: currentColor;
-	pointer-events: none; /* the node under it still drags and taps; the name takes the keys */
+	pointer-events: none; /* an empty name: the node under it still drags and taps */
+}
+.namer:not(:placeholder-shown) {
+	pointer-events: auto; /* a name: the mouse places the caret and selects, as in any field */
 }
 .namer::placeholder {
 	color: currentColor;

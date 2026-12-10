@@ -99,21 +99,12 @@ export function startSession(app: App) {
 		app.unsaved = true
 		save()
 		if (!writable) return toast("Kept here, but it cannot be saved.")
-		if (previous)
-			toast(
-				"Kept. It replaced your previous canvas.",
-				[
-					[
-						"Undo",
-						() => {
-							show(previous, false)
-							app.unsaved = true
-							save()
-						},
-					],
-				],
-				8000,
-			)
+		if (!previous?.nodes.length) return
+		// your previous canvas is one undo away, for as long as this tab is open
+		app.history.clear()
+		app.history.push(previous)
+		app.emit(false)
+		toast("Kept. Undo brings back your previous canvas.", [["Undo", () => app.undo()]], 8000)
 	}
 	$("keep").onclick = keep
 	$("back").onclick = () => {
@@ -132,13 +123,11 @@ export function startSession(app: App) {
 		// the first change to a shared canvas: say where it goes
 		if (viewing && !warned && app.history.canUndo) {
 			warned = true
-			unwarn = toast(
-				"Changes to a shared canvas are not saved unless you keep it.",
-				[["Keep as mine", keep]],
-				8000,
-			)
+			unwarn = toast("Changes to a shared canvas are not saved unless you keep it (above).", [], 8000)
 		}
 	})
+	// a view moved and left alone is saved too
+	setInterval(() => app.viewMoved && !app.dragging && save(), 1500)
 	addEventListener("pagehide", save)
 	document.addEventListener("visibilitychange", () => document.hidden && save())
 	addEventListener("hashchange", follow)

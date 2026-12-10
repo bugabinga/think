@@ -222,6 +222,35 @@ test("Escape takes a name back; F2 renames; Ctrl+Z in a new node's name takes ba
 	expect(await title()).toBe("Kept")
 })
 
+test("clearing a name in a rename never deletes the node; Esc in the notes leaves the sheet open", async ({
+	page,
+}) => {
+	await page.mouse.click(600, 400)
+	await page.keyboard.type("Beta")
+	await page.keyboard.press("Enter")
+	await page.keyboard.press("F2")
+	for (let k = 0; k < 6; k++) await page.keyboard.press("Backspace")
+	await page.keyboard.press("Enter")
+	expect((await state(page)).nodes).toHaveLength(1)
+	await page.keyboard.press("Enter") // opens the sheet
+	await page.locator("#sheet .md").click()
+	await expect(page.locator("#sheet textarea")).toBeFocused()
+	await page.keyboard.press("Escape")
+	await expect(page.locator("#sheet textarea")).toHaveCount(0)
+	await expect(page.locator("#sheet")).toBeVisible()
+	await page.keyboard.press("Escape")
+	await expect(page.locator("#sheet")).toBeHidden()
+})
+
+test("the selection toolbar is one row on a mid-width window", async ({ page }) => {
+	await page.setViewportSize({ width: 768, height: 600 })
+	await page.mouse.click(400, 300)
+	await page.keyboard.press("Enter")
+	await expect(page.locator("#panel")).toHaveClass(/show/)
+	const box = await page.locator("#panel").boundingBox()
+	expect(box?.height).toBeLessThan(60)
+})
+
 test("when the clipboard refuses, the link is shown to copy by hand", async ({ page }) => {
 	await place(page, [[600, 400]])
 	await page.evaluate(() => {

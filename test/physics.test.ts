@@ -138,6 +138,22 @@ describe("forces", () => {
 		}
 	})
 
+	it("a dragged node let go rests where it was dropped", () => {
+		const g = new Graph()
+		const a = g.addNode(0, 0)
+		g.addLink(a, g.addNode(100, 0))
+		const s = new Simulation(g)
+		g.flags[a] |= F.Pinned
+		g.x[a] = -400 // held far out: its link pulls on it all the while
+		for (let k = 0; k < 120; k++) s.step(STEP)
+		g.flags[a] &= ~F.Pinned
+		s.drop([a])
+		for (let k = 0; k < 100; k++) s.step(STEP)
+		expect(g.x[a]).toBe(-400) // while its neighbour comes to it
+		for (let k = 0; k < 600; k++) s.step(STEP)
+		expect(g.flags[a] & F.Held).toBe(0)
+	})
+
 	it("unlinked nodes never move", () => {
 		const g = new Graph()
 		g.addNode(0, 0)

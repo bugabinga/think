@@ -94,11 +94,11 @@ export class Renderer {
 		const w = Math.max(g.hw[i] * 2 - PAD * 2 - iw, 56)
 		const cx = g.x[i] + iw / 2
 		const c = g.color[i] < this.inks.length ? g.color[i] : 0
-		const z = Math.max(v.z, 0.8) // zoomed far out, the name is still readable, over a node it outgrows
-		const dark = z > v.z // and then on the canvas, not on the node, in the canvas's ink
+		const z = Math.max(v.z, 0.8) // zoomed far out, the name is still readable...
+		const dark = z > v.z // ...below the node it outgrows, in the canvas's ink
 		return {
-			x: (cx - v.x) * v.z + this.w / 2 - (w / 2) * z,
-			y: (g.y[i] - v.y) * v.z + this.h / 2 - 10 * z,
+			x: ((dark ? g.x[i] : cx) - v.x) * v.z + this.w / 2 - (w / 2) * z,
+			y: (g.y[i] - v.y) * v.z + this.h / 2 + (dark ? g.hh[i] * v.z + 8 : -10 * z),
 			w,
 			z,
 			ink: dark ? "" : this.inks[c],
@@ -191,6 +191,15 @@ export class Renderer {
 				ctx.textBaseline = "middle"
 				ctx.fillText(l.text, left + iw, 1)
 			} else drawIcon(ctx, icon, 0, 0, ICON + 4, ink)
+		} else if (i === app.fresh && z * s > 0.3) {
+			// just placed, still blank: the name it asks for, as the namer shows it (a tap there names it)
+			ctx.globalAlpha = 0.45
+			ctx.font = FONT
+			ctx.fillStyle = this.inks[c]
+			ctx.textAlign = "center"
+			ctx.textBaseline = "middle"
+			ctx.fillText("Name", 0, 1)
+			ctx.globalAlpha = 1
 		}
 		if (g.note[i] && z * s > 0.3) {
 			// a node with notes carries a small dot by its right rim

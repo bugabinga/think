@@ -454,6 +454,7 @@ export class Input {
 		this.refreshDrag() // the bin under the pointer at release counts, even before a frame showed it
 		for (const s of app.selNodes) g.flags[s] &= ~F.Pinned
 		for (let t = 0; t < g.nodeEnd; t++) g.flags[t] &= ~F.Held
+		if (!cancel) app.sim.drop(app.selNodes)
 		app.sim.yank = 0
 		app.dragging = false
 		this.mode = null

@@ -4,8 +4,8 @@ import type { Renderer } from "../view/render"
 import { h } from "./dom"
 
 /**
- * Keys that mean nothing in an empty name: they end naming and act on the canvas (pan, delete, undo...).
- * Not when held: Backspace held to clear the name must not go on to delete the node.
+ * Keys that mean nothing in the empty name of a node never named: they end naming and act on the canvas
+ * (pan, delete...). Not when held, nor in a rename: clearing a name must not go on to delete the node.
  */
 const passes = (e: KeyboardEvent) =>
 	e.repeat
@@ -50,7 +50,7 @@ export class Namer {
 				e.stopPropagation()
 				this.cancelled = e.key === "Escape"
 				this.el.blur()
-			} else if (history(e) || (!this.el.value && passes(e))) this.el.blur() // on to the canvas's handler
+			} else if (history(e) || (!this.el.value && !this.mark.title && passes(e))) this.el.blur() // on to the canvas's handler
 		})
 		this.el.addEventListener("blur", () => this.close())
 	}

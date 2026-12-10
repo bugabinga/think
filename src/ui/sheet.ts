@@ -37,10 +37,13 @@ export class Sheet {
 		private app: App,
 	) {
 		el.addEventListener("keydown", (e) => {
-			if (e.key === "Escape") {
-				e.stopPropagation()
-				this.close()
-			}
+			if (e.key !== "Escape") return
+			e.stopPropagation() // one layer at a time: the notes editor, the icon picker, then the sheet
+			if (this.editing) (document.activeElement as HTMLElement).blur()
+			else if (this.picking) {
+				this.picking = false
+				this.build()
+			} else this.close()
 		})
 	}
 
