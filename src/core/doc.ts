@@ -107,8 +107,17 @@ export function parseDoc(input: unknown): Doc | null {
 		)
 			return null
 	}
-	// rebuild rather than pass through: unknown keys must not ride along into storage
-	const doc: Doc = { v: 1, nodes: d.nodes as NodeRec[], links: d.links as LinkRec[] }
+	// rebuild rather than pass through: nothing unknown rides along into storage, flags this app does not
+	// keep included, nor a second link between one pair
+	const pairs = new Set<string>()
+	const doc: Doc = {
+		v: 1,
+		nodes: (d.nodes as NodeRec[]).map(([id, x, y, c, f, ...text]) => [id, x, y, c, f & KEPT_FLAGS, ...text]),
+		links: (d.links as LinkRec[]).filter(([a, b]) => {
+			const k = a < b ? `${a} ${b}` : `${b} ${a}`
+			return !pairs.has(k) && !!pairs.add(k)
+		}),
+	}
 	// ids are slots: sparse ones would make every pass over the canvas long. A doc saved here never is
 	// (freed slots are reused), so only a crafted one is renumbered.
 	if (top >= 2 * ids.size + 64) {

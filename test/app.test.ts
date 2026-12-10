@@ -70,6 +70,20 @@ describe("app", () => {
 		a.setTitle(n, "")
 		expect(a.history.depth).toBe(depth)
 	})
+	it("an icon or note set to what it is records nothing; a deleted link is hovered no more", () => {
+		const a = app()
+		const n = a.addNode(0, 0)
+		const m = a.addNode(200, 0)
+		const depth = a.history.depth
+		a.setIcon(n, "")
+		a.setNote(n, "")
+		expect(a.history.depth).toBe(depth)
+		a.link([n], m)
+		a.hoverLink = a.g.linkBetween(n, m)
+		a.select([n])
+		a.deleteSelection()
+		expect(a.hoverLink).toBe(-1)
+	})
 	it("a title edit after another tab's document arrives is its own step", () => {
 		const a = app()
 		const n = a.addNode(0, 0)

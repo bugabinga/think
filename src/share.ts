@@ -14,7 +14,8 @@ const toBase64Url = (b: Uint8Array) => {
 const fromBase64Url = (s: string) =>
 	Uint8Array.from(atob(s.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0))
 
-export const pack = (doc: Doc) => deflateSync(strToU8(JSON.stringify(doc)), { level: 9 })
+const json = (doc: Doc) => strToU8(JSON.stringify(doc))
+export const pack = (doc: Doc) => deflateSync(json(doc), { level: 9 })
 
 /** Largest inflated canvas accepted: stops a tiny link from expanding into gigabytes. */
 const MAX_INFLATED = 32 * 1024 * 1024
@@ -49,7 +50,10 @@ export class ShareError extends Error {
 
 /** A link to a snapshot of the canvas: inline when small, else stored by the server. */
 export async function shareLink(doc: Doc): Promise<string> {
-	const bytes = pack(doc)
+	const raw = json(doc)
+	// what no one could open (see unpack) is not worth a link
+	if (raw.length > MAX_INFLATED) throw new ShareError("This canvas is too large to share.")
+	const bytes = deflateSync(raw, { level: 9 })
 	const base = location.href.split("#")[0]
 	const inline = toBase64Url(bytes)
 	if (inline.length <= MAX_INLINE) return base + INLINE + inline
@@ -60,7 +64,9 @@ export async function shareLink(doc: Doc): Promise<string> {
 	})
 	if (!res.ok)
 		throw new ShareError(
-			res.status === 413 ? "This canvas is too large to share." : "Sharing is not available here.",
+			res.status === 413 || res.status === 400
+				? "This canvas is too large to share."
+				: "Sharing is not available here.",
 		)
 	return base + STORED + (await res.text())
 }

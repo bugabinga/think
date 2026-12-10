@@ -429,8 +429,8 @@ export class Renderer {
 				ctx.save()
 				ctx.translate(g.x[i], g.y[i] + g.hh[i] + 8 / z)
 				ctx.scale(1 / z, 1 / z)
-				const text = g.title[i]
-				ctx.fillText(text.length > 40 ? `${text.slice(0, 39)}…` : text, 0, 0)
+				const parts = Array.from(graphemes.segment(g.title[i]), (p) => p.segment)
+				ctx.fillText(parts.length > 40 ? `${parts.slice(0, 39).join("")}…` : g.title[i], 0, 0)
 				ctx.restore()
 			}
 		}

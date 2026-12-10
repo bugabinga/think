@@ -1,4 +1,4 @@
-import { type IconSource, rank } from "./index"
+import { type IconSource, rank } from "./source"
 
 type Node = [string, Record<string, string | number>]
 /** Icon elements by kebab-case name; each becomes a Path2D the first time it is drawn. */

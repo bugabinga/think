@@ -115,6 +115,21 @@ describe("doc", () => {
 		}
 		expect(parseDoc(dense)?.nodes.map((n) => n[0])).toEqual([0, 60]) // a doc saved here keeps its ids
 	})
+	it("keeps only what this app stores: known flags, one link per pair", () => {
+		const d = parseDoc({
+			v: 1,
+			nodes: [
+				[0, 0, 0, 0, 255],
+				[1, 9, 0, 0, 0],
+			],
+			links: [
+				[0, 1, 0],
+				[1, 0, 2],
+				[0, 1, 1],
+			],
+		})
+		expect([d?.nodes[0][4], d?.links]).toEqual([F.UserColor | F.Linked, [[0, 1, 0]]])
+	})
 	it("rejects malformed or hostile input", () => {
 		const ok = { v: 1, nodes: [[0, 0, 0, 0, 0]], links: [] }
 		expect(parseDoc(ok)).not.toBeNull()

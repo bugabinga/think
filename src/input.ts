@@ -9,7 +9,6 @@ import type { Renderer } from "./view/render"
 const LONG_PRESS = 430
 /** Drag starts once the pointer moved this far (px): mouse, touch. */
 const SLOP = [4, 9]
-/** A second tap within this many ms is a double tap. */
 /** Most ms between the taps of a double tap. */
 export const DOUBLE_TAP = 400
 const TRASH_R = 64
@@ -345,6 +344,7 @@ export class Input {
 		}
 		app.commit()
 		app.fresh = -1
+		if (app.selLinks.size) app.select([...app.selNodes]) // a drag moves nodes: a drop on the bin takes no links
 		// only what was loose when picked up can go in the bin: a link torn on the way never makes it binnable
 		this.binnable = [...app.selNodes].every((s) => !app.g.degree[s])
 		this.mode = "drag"

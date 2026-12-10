@@ -8,6 +8,11 @@ const CELL = 160
 const buckets = (n: number) => 2 ** Math.max(12, Math.ceil(Math.log2(2 * n)))
 const hash = (x: number, y: number, mask: number) => (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) & mask
 const cell = (v: number) => Math.floor(v / CELL)
+/**
+ * Most neighbours a node (or link) feels per step. A real layout has far fewer within range; a crafted
+ * one with thousands stacked on one spot would otherwise cost the square of its size every step.
+ */
+const CROWD = 256
 /** Velocity clamp, px/s. */
 const MAX_V = 4000
 /** Strain above 1 must last this long (s) before a link tears. */
@@ -225,7 +230,8 @@ export class Simulation {
 			const ri = rad[i]
 			let ax = 0
 			let ay = 0
-			for (let gx = cx - span; gx <= cx + span; gx++)
+			let felt = 0
+			scan: for (let gx = cx - span; gx <= cx + span; gx++)
 				for (let gy = cy - span; gy <= cy + span; gy++)
 					for (let j = head[hash(gx, gy, head.length - 1)]; j !== -1; j = next[j]) {
 						// a dragged unlinked node exerts no force, so it can approach anything freely
@@ -235,6 +241,7 @@ export class Simulation {
 						let dy = yi - y[j]
 						let d2 = dx * dx + dy * dy
 						if (d2 > R2) continue
+						if (++felt > CROWD) break scan
 						if (d2 < 1e-4) {
 							dx = this.random()
 							dy = this.random()
@@ -331,9 +338,11 @@ export class Simulation {
 			const y0 = cell(Math.min(ay, y[b]) - reach)
 			const y1 = cell(Math.max(ay, y[b]) + reach)
 			if ((x1 - x0 + 1) * (y1 - y0 + 1) > 64) continue // very long link: skip
-			for (let gx = x0; gx <= x1; gx++)
+			let seen = 0
+			scan: for (let gx = x0; gx <= x1; gx++)
 				for (let gy = y0; gy <= y1; gy++)
 					for (let j = head[hash(gx, gy, head.length - 1)]; j !== -1; j = next[j]) {
+						if (++seen > CROWD * 4) break scan
 						if (degree[j] !== 0 || flags[j] & F.Pinned || j === a || j === b) continue
 						if (ncx[j] !== gx || ncy[j] !== gy) continue
 						const t = ((x[j] - ax) * lx + (y[j] - ay) * ly) / l2
@@ -392,7 +401,8 @@ export class Simulation {
 			const b = g.b[e]
 			const fa = !(flags[a] & F.Pinned)
 			const fb = !(flags[b] & F.Pinned)
-			for (let gx = cx - span; gx <= cx + span; gx++)
+			let felt = 0
+			scan: for (let gx = cx - span; gx <= cx + span; gx++)
 				for (let gy = cy - span; gy <= cy + span; gy++)
 					for (let o = linkHead[hash(gx, gy, linkHead.length - 1)]; o !== -1; o = linkNext[o]) {
 						if (o <= e || midCell[o * 2] !== gx || midCell[o * 2 + 1] !== gy) continue // each pair once
@@ -400,6 +410,7 @@ export class Simulation {
 						let dy = my - mid[o * 2 + 1]
 						let d2 = dx * dx + dy * dy
 						if (d2 > R2) continue
+						if (++felt > CROWD) break scan
 						if (d2 < 1e-4) {
 							dx = this.random()
 							dy = this.random()

@@ -37,7 +37,8 @@ export class App {
 	/** Recent blade positions (screen space), drawn as a fading trail. */
 	readonly trail: { x: number; y: number; t: number }[] = []
 
-	/** Transient interaction state, drawn by the renderer. */
+	// transient interaction state, drawn by the renderer
+
 	/** A node just placed and selected, not chosen since: a tap on empty space places the next one. */
 	fresh = -1
 	/** A node whose group the view keeps in sight while it settles after a link; -1 for none. */
@@ -70,6 +71,7 @@ export class App {
 		this.sim.onTear = (e) => {
 			this.tearFx(e)
 			this.selLinks.delete(e)
+			if (e === this.hoverLink) this.hoverLink = -1 // its slot goes to the next link made
 			this.emit()
 		}
 	}
@@ -284,6 +286,7 @@ export class App {
 			this.fx.push({ k: "poof", x: g.x[i], y: g.y[i], c: g.color[i], t0: now(), d: 380 })
 		for (const e of this.selLinks) g.removeLink(e)
 		g.removeNodes(this.selNodes)
+		this.hoverLink = -1 // it may be gone, its slot free for the next link made
 		this.selNodes.clear()
 		this.selLinks.clear()
 		this.wake()
@@ -317,9 +320,10 @@ export class App {
 	}
 
 	setTitle(i: number, title: string) {
-		if (this.g.title[i] === title) return
+		const t = clip(title, LIMITS.title)
+		if (this.g.title[i] === t) return
 		this.commit(`title:${i}`)
-		this.g.title[i] = clip(title, LIMITS.title)
+		this.g.title[i] = t
 		this.fit(i)
 		this.wake()
 		this.emit()
@@ -342,16 +346,20 @@ export class App {
 	}
 
 	setIcon(i: number, icon: string) {
+		const ic = icon.length <= LIMITS.icon ? icon : ""
+		if (this.g.icon[i] === ic) return
 		this.commit()
-		this.g.icon[i] = icon.length <= LIMITS.icon ? icon : ""
+		this.g.icon[i] = ic
 		this.fit(i)
 		this.wake()
 		this.emit()
 	}
 
 	setNote(i: number, note: string) {
+		const n = clip(note, LIMITS.note)
+		if (this.g.note[i] === n) return
 		this.commit(`note:${i}`)
-		this.g.note[i] = clip(note, LIMITS.note)
+		this.g.note[i] = n
 		this.emit()
 	}
 

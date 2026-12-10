@@ -156,6 +156,7 @@ function frame(t: number) {
 			still = 0
 		} else if (n && (speed < 4 || app.sim.exhausted)) {
 			if (++still > 45) {
+				still = 0 // the next wake counts afresh
 				app.awake = false
 				app.follow = -1
 				app.sim.unplant()

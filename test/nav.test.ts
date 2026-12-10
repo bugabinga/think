@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest"
+import { App } from "../src/app"
+import { rank } from "../src/icons/source"
+import { freeSpot, reveal, step } from "../src/nav"
+
+const app = () => new App((title) => 30 + title.length * 7)
+
+describe("keyboard navigation", () => {
+	it("an arrow moves to the nearest node that way; Shift adds it, last", () => {
+		const a = app()
+		const c = a.addNode(0, 0)
+		const r = a.addNode(200, 10)
+		a.addNode(400, 0)
+		const u = a.addNode(0, -200)
+		a.select([c])
+		step(a, 800, 600, "right")
+		expect([...a.selNodes]).toEqual([r])
+		step(a, 800, 600, "left")
+		step(a, 800, 600, "up", true)
+		expect([...a.selNodes]).toEqual([c, u])
+	})
+	it("a new node's spot overlaps none", () => {
+		const a = app()
+		for (let k = 0; k < 20; k++) {
+			const [x, y] = freeSpot(a)
+			for (let i = 0; i < a.g.nodeEnd; i++)
+				expect(Math.abs(a.g.x[i] - x) >= 90 || Math.abs(a.g.y[i] - y) >= 90).toBe(true)
+			a.addNode(x, y)
+		}
+	})
+	it("reveal pans only to a node out of view", () => {
+		const a = app()
+		const n = a.addNode(100, 0)
+		const far = a.addNode(5000, 0)
+		reveal(a, 800, 600, n)
+		expect(a.view.x).toBe(0)
+		reveal(a, 800, 600, far)
+		expect([a.view.x, a.follow]).toEqual([5000, -1])
+	})
+})
+
+describe("icon search", () => {
+	it("ranks exact, then prefix, then word start, then anywhere", () => {
+		const items = ["house", "lighthouse", "house-plus", "big house", "houses"]
+		expect(rank(items, "house", (s) => s, 10)).toEqual([
+			"house",
+			"house-plus",
+			"houses",
+			"big house",
+			"lighthouse",
+		])
+		expect(rank(items, "", (s) => s, 2)).toEqual(["house", "lighthouse"])
+	})
+})

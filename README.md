@@ -81,8 +81,8 @@ The image is distroless, runs as non-root and has a health check. Put it behind 
 `THINK_CLIENT_IP`, so share rate limits (30 shares a minute per client) apply per client rather than to
 the proxy.
 
-A canvas holds up to 10,000 ideas and 40,000 links. It stays fluid into the low thousands; beyond that the
-layout settles in slow motion.
+A canvas holds up to 10,000 ideas and 40,000 links. On a typical laptop it stays fluid up to about 2,000;
+beyond that the layout settles in slow motion.
 
 ## Layout
 
