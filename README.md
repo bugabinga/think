@@ -86,6 +86,7 @@ src/view     Canvas2D renderer, group clouds, theme
 src/ui       toolbar, node sheet, icon picker, markdown, toasts
 src/icons    icon sources (emoji, Lucide) behind one interface
 src/app.ts   state and commands;  src/input.ts  gestures
+src/session.ts  your canvas (IndexedDB) vs a shared one (URL);  src/share.ts  share links
 server/      Go server
 ```
 
