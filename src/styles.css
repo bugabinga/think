@@ -239,8 +239,8 @@ svg {
 		padding: 4px;
 		gap: 0;
 	}
-	.panel .count {
-		display: none;
+	.panel:has(.swatch) .count {
+		display: none; /* colours need the room; link tools keep their label */
 	}
 	.row {
 		flex-wrap: nowrap;
@@ -352,6 +352,13 @@ svg {
 	border-radius: 8px;
 	padding: 8px 12px;
 	background: var(--line);
+}
+
+/* keyboard-only help rows: not on touch screens */
+@media (pointer: coarse) {
+	.keys {
+		display: none;
+	}
 }
 
 /* node sheet: title, icon, notes */
@@ -518,44 +525,61 @@ svg {
 	border-top: 1px solid var(--line);
 }
 
-/* messages at the top: a share banner, toasts below it; on phones, below the corner buttons */
-.toast,
-.banner {
-	--top: max(14px, env(safe-area-inset-top));
+/* messages at the top, stacked: a share banner, then toasts; on phones, below the corner buttons */
+.messages {
 	position: fixed;
 	z-index: 4;
 	left: 50%;
-	top: var(--top);
-	max-width: calc(100vw - 20px);
+	top: max(14px, env(safe-area-inset-top));
+	transform: translateX(-50%);
 	width: max-content;
+	max-width: calc(100vw - 20px);
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 8px;
+	pointer-events: none;
+}
+@media (max-width: 640px) {
+	.messages {
+		top: calc(max(14px, env(safe-area-inset-top)) + 52px);
+	}
+	.banner span {
+		display: block;
+	}
+}
+.toast,
+.banner {
+	max-width: 100%;
 	text-align: center;
 	padding: 8px 14px;
 	border-radius: 18px;
-}
-@media (max-width: 640px) {
-	.toast,
-	.banner {
-		--top: calc(max(14px, env(safe-area-inset-top)) + 52px);
-	}
+	pointer-events: auto;
 }
 .toast {
-	transform: translate(-50%, -8px);
+	transform: translateY(-8px);
 	opacity: 0;
 	pointer-events: none;
 	transition:
 		opacity 0.2s,
 		transform 0.2s;
 }
+.toast:empty {
+	display: none;
+}
 .toast.show {
 	opacity: 1;
-	transform: translate(-50%, 0);
+	transform: none;
 	pointer-events: auto;
 }
-.banner {
-	transform: translateX(-50%);
-}
-body:has(.banner:not([hidden])) .toast {
-	top: calc(var(--top) + 52px);
+.toast .link {
+	width: min(60vw, 360px);
+	font: inherit;
+	color: inherit;
+	background: var(--field);
+	border: 0;
+	border-radius: 8px;
+	padding: 4px 8px;
 }
 .act {
 	margin-left: 10px;
@@ -587,7 +611,7 @@ body:has(.banner:not([hidden])) .toast {
 .picker .grid {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
-	max-height: 196px;
+	max-height: min(40vh, 320px);
 	overflow: auto;
 }
 .picker .grid button {
@@ -604,4 +628,10 @@ body:has(.banner:not([hidden])) .toast {
 	position: static;
 	width: 22px;
 	height: 22px;
+}
+.picker .none {
+	grid-column: 1 / -1;
+	margin: 12px 0;
+	text-align: center;
+	color: var(--mute);
 }

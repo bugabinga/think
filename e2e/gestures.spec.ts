@@ -191,3 +191,70 @@ test("the canvas survives a reload", async ({ page }) => {
 	expect(after.links).toEqual(before.links)
 	expect(after.nodes).toEqual(before.nodes)
 })
+
+test("a node linked through a neighbour holds still to be linked to", async ({ page }) => {
+	const [c, a, b] = await place(page, [
+		[400, 400],
+		[600, 400],
+		[800, 400],
+	])
+	await link(page, c, a)
+	await link(page, a, b)
+	await settle(page)
+	const from = await at(page, c)
+	const to = await at(page, b)
+	await drag(page, from, { x: to.x, y: to.y - 75 }, 25, 16)
+	expect(await page.evaluate(([c, b]) => window.think.app.g.linkBetween(c, b) >= 0, [c, b])).toBe(true)
+	const after = await at(page, b)
+	expect(Math.hypot(after.x - to.x, after.y - to.y)).toBeLessThan(25)
+})
+
+test("when everything is off screen, a button (or Home) brings it back", async ({ page }) => {
+	await place(page, [[600, 400]])
+	await expect(page.locator("#fit")).toBeHidden()
+	await page.evaluate(() => {
+		const { app } = window.think
+		app.view.x += 5000
+		app.dirty = true
+	})
+	await expect(page.locator("#fit")).toBeVisible()
+	await page.locator("#fit").click()
+	await expect(page.locator("#fit")).toBeHidden()
+	await page.evaluate(() => {
+		window.think.app.view.y -= 5000
+		window.think.app.dirty = true
+	})
+	await expect(page.locator("#fit")).toBeVisible()
+	await page.keyboard.press("Home")
+	await expect(page.locator("#fit")).toBeHidden()
+})
+
+test("Escape during a drag puts everything back, with nothing to redo", async ({ page }) => {
+	const [a] = await place(page, [[600, 400]])
+	const p = await at(page, a)
+	await page.mouse.move(p.x, p.y)
+	await page.mouse.down()
+	for (let k = 1; k <= 10; k++) await page.mouse.move(p.x + k * 15, p.y + k * 8)
+	await page.keyboard.press("Escape")
+	await page.mouse.up()
+	const q = await at(page, a)
+	expect(Math.hypot(q.x - p.x, q.y - p.y)).toBeLessThan(2)
+	expect(await page.evaluate(() => window.think.app.history.canRedo)).toBe(false)
+})
+
+test("double click opens a node; a click that closes the help card creates nothing", async ({ page }) => {
+	const [a] = await place(page, [[600, 400]])
+	const p = await at(page, a)
+	await page.mouse.click(p.x, p.y)
+	await page.mouse.click(p.x, p.y)
+	await expect(page.locator("#sheet")).toBeVisible()
+	await page.keyboard.press("Escape")
+	await page.locator("#help-btn").click()
+	await expect(page.locator("#help")).toBeVisible()
+	await page.mouse.click(900, 600)
+	await expect(page.locator("#help")).toBeHidden()
+	expect(await page.evaluate(() => window.think.app.g.nodeCount)).toBe(1)
+	await page.locator("#help-btn").click()
+	await page.keyboard.press("Escape")
+	await expect(page.locator("#help")).toBeHidden()
+})

@@ -13,6 +13,9 @@ export const TUNE = line(
 export const SHARE = line(
 	'<path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7"/><path d="M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.7-1.7"/>',
 )
+export const FIT = line(
+	'<path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/><circle cx="12" cy="12" r="2.5"/>',
+)
 export const TRASH = line('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>')
 export const NOTES = line('<path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h6M9 17h3"/>', ' class="sq"')
 export const CLOSE = line('<path d="M6 6l12 12M18 6 6 18"/>', ' class="sq"')

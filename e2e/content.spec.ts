@@ -193,3 +193,14 @@ test("typing on a selected untitled node names it", async ({ page }) => {
 	await page.keyboard.press("Control+z")
 	await expect.poll(title).toBe("")
 })
+
+test("when the clipboard refuses, the link is shown to copy by hand", async ({ page }) => {
+	await place(page, [[600, 400]])
+	await page.evaluate(() => {
+		const no = () => Promise.reject(new Error("denied"))
+		Object.assign(navigator.clipboard, { write: no, writeText: no })
+		Object.defineProperty(navigator, "share", { value: undefined })
+	})
+	await page.locator("#share").click()
+	await expect(page.locator("#toast .link")).toHaveValue(/#c=/)
+})

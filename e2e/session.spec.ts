@@ -85,6 +85,26 @@ test("a tab that changed nothing does not overwrite another tab's work", async (
 	expect(await stored(page)).toEqual(["one", "two"])
 })
 
+test("an idle tab follows another tab's saves, so its own next change keeps them", async ({
+	page,
+	context,
+}) => {
+	await canvas(page, ["one"])
+	const other = await context.newPage()
+	await open(other)
+	await expect.poll(() => other.evaluate(() => window.think.app.g.nodeCount)).toBe(1)
+	await other.evaluate(() => {
+		const { app } = window.think
+		app.setTitle(app.addNode(200, 0), "two")
+	})
+	await expect.poll(() => page.evaluate(() => window.think.app.g.nodeCount)).toBe(2)
+	await page.evaluate(() => {
+		const { app } = window.think
+		app.setTitle(app.addNode(400, 0), "three")
+	})
+	await expect.poll(() => stored(page)).toEqual(["one", "two", "three"])
+})
+
 test("Delete and Escape still work after clicking a toolbar button", async ({ page }) => {
 	const [a] = await place(page, [[600, 400]])
 	const p = await at(page, a)

@@ -6,7 +6,7 @@ import { whenIconsLoad } from "./icons"
 import { Input } from "./input"
 import { startSession } from "./session"
 import { $, h, iconButton, svg } from "./ui/dom"
-import { HELP, REDO, SHARE, TRASH, TUNE, UNDO } from "./ui/icons"
+import { FIT, HELP, REDO, SHARE, TRASH, TUNE, UNDO } from "./ui/icons"
 import { renderPanel } from "./ui/panel"
 import { Sheet } from "./ui/sheet"
 import { loadTuning, tunePanel } from "./ui/tune"
@@ -21,6 +21,7 @@ const panel = $("panel")
 const hint = $("hint")
 const undoBtn = $<HTMLButtonElement>("undo")
 const redoBtn = $<HTMLButtonElement>("redo")
+const fitBtn = $<HTMLButtonElement>("fit")
 // expose for end-to-end tests and debugging
 Object.assign(window, { think: { app, renderer } })
 
@@ -28,6 +29,7 @@ for (const [id, glyph] of [
 	["undo", UNDO],
 	["redo", REDO],
 	["share", SHARE],
+	["fit", FIT],
 	["help-btn", HELP],
 	["trash", TRASH],
 ] as const)
@@ -46,23 +48,53 @@ if (import.meta.env.DEV) {
 	tunePanel(tune, app)
 	$("help-btn").after(iconButton(TUNE, "Physics tuning", () => toggleCard(tune), { class: "" }))
 }
-renderer.canvas.addEventListener("pointerdown", () => {
-	for (const c of cards) c.hidden = true
-})
+// a press on the canvas or Escape closes an open card, and does nothing else
+addEventListener(
+	"pointerdown",
+	(e) => {
+		if (e.target !== renderer.canvas || cards.every((c) => c.hidden)) return
+		for (const c of cards) c.hidden = true
+		e.stopPropagation()
+	},
+	{ capture: true },
+)
+addEventListener(
+	"keydown",
+	(e) => {
+		if (e.key !== "Escape" || cards.every((c) => c.hidden)) return
+		for (const c of cards) c.hidden = true
+		e.stopPropagation()
+	},
+	{ capture: true },
+)
 
+/* keep the node being edited clear of the sheet: pan it to the middle of the free side */
+sheet.onShow = (i, s) => {
+	const { g, view } = app
+	const { w, h } = renderer
+	const x = (g.x[i] - view.x) * view.z + w / 2
+	const y = (g.y[i] - view.y) * view.z + h / 2
+	const rx = g.hw[i] * view.z + 16
+	const ry = g.hh[i] * view.z + 16
+	if (x + rx < s.left || x - rx > s.right || y + ry < s.top || y - ry > s.bottom) return
+	if (s.left > w / 3)
+		view.x = g.x[i] - (s.left / 2 - w / 2) / view.z // sheet on the right
+	else view.y = g.y[i] - (s.top / 2 - h / 2) / view.z // bottom sheet
+	app.dirty = app.unsaved = true
+}
+fitBtn.onclick = () => app.showAll(renderer.w, renderer.h)
 undoBtn.onclick = () => app.undo()
 redoBtn.onclick = () => app.redo()
-/* Enter opens the selected node; typing on an untitled one starts its title */
+/* Enter or a double tap opens the selected node; typing on an untitled one starts its title */
+input.onOpen = () => sheet.show()
 addEventListener("keydown", (e) => {
-	if (
-		app.selNodes.size !== 1 ||
-		(e.target as HTMLElement).closest("input,textarea,button,[contenteditable],[tabindex]")
-	)
-		return
+	const t = e.target as HTMLElement
+	if (app.selNodes.size !== 1 || t.closest("input,textarea,[contenteditable],.sheet")) return
 	const [i] = app.selNodes
 	const typing =
 		e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey && !app.g.title[i]
-	if (e.key !== "Enter" && !typing) return
+	const enter = e.key === "Enter" && !t.closest("button,a,[tabindex]") // those activate themselves
+	if (!enter && !typing) return
 	e.preventDefault()
 	if (typing) app.setTitle(i, e.key)
 	sheet.show()
@@ -131,6 +163,7 @@ function frame(t: number) {
 	if (app.dirty) {
 		app.dirty = false
 		renderer.draw(t)
+		if (fitBtn.hidden === renderer.lost) fitBtn.hidden = !renderer.lost
 	}
 }
 

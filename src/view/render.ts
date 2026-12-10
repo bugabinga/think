@@ -41,6 +41,8 @@ export class Renderer {
 	w = 1
 	h = 1
 	dpr = 1
+	/** Nodes exist but none is on screen: worth offering a way back. */
+	lost = false
 	/** True while something animates by itself (dependency flow, pulses), so frames keep coming. */
 	animating = false
 
@@ -167,6 +169,15 @@ export class Renderer {
 				ctx.textBaseline = "middle"
 				ctx.fillText(l.text, left + iw, 1)
 			} else drawIcon(ctx, icon, 0, 0, ICON + 4, ink)
+		}
+		if (g.note[i] && z * s > 0.3) {
+			// a node with notes carries a small dot by its right rim
+			ctx.globalAlpha = 0.6
+			ctx.fillStyle = this.inks[c]
+			ctx.beginPath()
+			ctx.arc(hw0 - 9, -hh0 + 13, 2.5, 0, Math.PI * 2)
+			ctx.fill()
+			ctx.globalAlpha = 1
 		}
 		ctx.setTransform(...this.world)
 		if (app.selNodes.has(i)) this.ring(x, y, hw, hh, 6 * px, pal.accent, 2.5 * px)
@@ -348,12 +359,16 @@ export class Renderer {
 		}
 
 		// nodes: resting first, dragged ones on top
+		let seen = 0
 		for (let i = 0; i < g.nodeEnd; i++) {
 			if (!g.alive(i) || g.flags[i] & F.Pinned) continue
 			const r = g.hw[i]
 			if (g.x[i] + r < L || g.x[i] - r > R || g.y[i] < T || g.y[i] > B) continue
 			this.node(i, t, false, px, z)
+			if (g.x[i] + r > L + margin && g.x[i] - r < R - margin && g.y[i] > T + margin && g.y[i] < B - margin)
+				seen++
 		}
+		this.lost = seen === 0 && !app.empty
 		for (const i of app.selNodes) if (g.flags[i] & F.Pinned) this.node(i, t, true, px, z)
 		if (app.born.size) animating = true
 

@@ -48,9 +48,13 @@ export class Sheet {
 		this.open ? this.close() : this.show()
 	}
 
+	/** Called once the sheet is open, with the node it shows: to keep that node in sight. */
+	onShow = (_node: number, _sheet: DOMRect) => {}
+
 	show() {
 		this.open = true
 		this.sync()
+		if (this.node >= 0) this.onShow(this.node, this.el.getBoundingClientRect())
 		const t = this.el.querySelector<HTMLInputElement>(".title")
 		t?.focus()
 		t?.setSelectionRange(t.value.length, t.value.length)
@@ -142,6 +146,7 @@ export class Sheet {
 		const fill = () => {
 			const color = ink()
 			const items = this.source.search(this.query, 240)
+			if (!items.length) return grid.replaceChildren(h("p", { class: "none" }, "No matches"))
 			grid.replaceChildren(
 				...items.map((it) => {
 					const b = h("button", {

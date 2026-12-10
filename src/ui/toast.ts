@@ -2,13 +2,17 @@ import { $, h } from "./dom"
 
 let timer = 0
 
-/** A short message at the top. With actions it stays until one is chosen. */
-export function toast(message: string, actions: [string, () => void][] = [], ms = 2600) {
+/** A short message at the top, for `ms` (0: until an action is chosen). */
+export function toast(
+	message: string | Node,
+	actions: [string, () => void][] = [],
+	ms = actions.length ? 0 : 2600,
+) {
 	const el = $("toast")
 	clearTimeout(timer)
 	const hide = () => el.classList.remove("show")
 	el.replaceChildren(
-		h("span", {}, message),
+		typeof message === "string" ? h("span", {}, message) : message,
 		...actions.map(([label, f]) =>
 			h(
 				"button",
@@ -25,5 +29,5 @@ export function toast(message: string, actions: [string, () => void][] = [], ms 
 		),
 	)
 	el.classList.add("show")
-	if (!actions.length) timer = window.setTimeout(hide, ms)
+	if (ms) timer = window.setTimeout(hide, ms)
 }

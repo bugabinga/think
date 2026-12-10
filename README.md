@@ -18,7 +18,8 @@ No accounts, no tracking. Your canvas lives in your browser; share a snapshot as
 | Delete          | drag an unlinked selection to the bin, or <kbd>Del</kbd>                                            |
 | Pan / zoom      | two fingers, space-drag, wheel, pinch                                                               |
 | Name a new idea | just type while it is selected                                                                      |
-| Edit            | <kbd>Enter</kbd> or the toolbar: title, icon, colour, notes (Markdown)                              |
+| Edit            | <kbd>Enter</kbd>, double tap, or the toolbar: title, icon, colour, notes (Markdown)                 |
+| Lost?           | <kbd>Home</kbd>, or the button that appears when nothing is on screen, shows everything             |
 | Undo / redo     | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>, or the corner buttons |
 
 Link types — set in the toolbar:

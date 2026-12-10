@@ -1,7 +1,7 @@
 import type { App } from "./app"
 import type { Doc } from "./core/doc"
 import { loadLocal, saveLocal } from "./store"
-import { $ } from "./ui/dom"
+import { $, h } from "./ui/dom"
 import { toast } from "./ui/toast"
 
 const EMPTY: Doc = { v: 1, nodes: [], links: [] }
@@ -25,10 +25,21 @@ export function startSession(app: App) {
 	let latest = 0
 	const banner = $("banner")
 
+	// other tabs of this canvas: each save is announced, and a tab with nothing unsaved follows it
+	const tabs = new BroadcastChannel("think")
 	const save = () => {
 		if (!writable || viewing || !app.unsaved) return
 		app.unsaved = false
-		saveLocal(app.doc())
+		saveLocal(app.doc()).then(() => tabs.postMessage("saved"))
+	}
+	tabs.onmessage = async () => {
+		if (viewing || app.unsaved || app.dragging) return
+		const got = await own()
+		if (!got || typeof got.stored !== "object" || !got.stored || viewing || app.unsaved) return
+		app.replace(got.stored, true) // keeps this tab's view and selection
+		app.history.clear()
+		app.emit()
+		app.unsaved = false
 	}
 	const show = (doc: Doc, shared: boolean) => {
 		viewing = shared
@@ -76,17 +87,20 @@ export function startSession(app: App) {
 		save()
 		if (!writable) return toast("Kept here, but it cannot be saved.")
 		if (typeof previous === "object" && previous)
-			toast("Kept. It replaced your previous canvas.", [
+			toast(
+				"Kept. It replaced your previous canvas.",
 				[
-					"Undo",
-					() => {
-						show(previous, false)
-						app.unsaved = true
-						save()
-					},
+					[
+						"Undo",
+						() => {
+							show(previous, false)
+							app.unsaved = true
+							save()
+						},
+					],
 				],
-				["OK", () => {}],
-			])
+				8000,
+			)
 	}
 	$("back").onclick = () => {
 		clearHash()
@@ -127,7 +141,8 @@ export function startSession(app: App) {
 
 /**
  * Copies a link that is still being made. Safari allows clipboard writes only during the click, so the
- * pending text goes to the clipboard at once as a ClipboardItem. Failing that, the system share sheet.
+ * pending text goes to the clipboard at once as a ClipboardItem. Failing that, the system share sheet,
+ * and failing that the link itself, selected, to copy by hand.
  */
 async function copy(url: Promise<string>) {
 	try {
@@ -138,15 +153,23 @@ async function copy(url: Promise<string>) {
 		}
 		return toast("Link copied")
 	} catch {}
+	let link: string
 	try {
-		await navigator.share({ url: await url })
+		link = await url
 	} catch (e) {
-		const reason = await url.then(
-			() => e,
-			(err: unknown) => err,
-		)
-		const named = reason instanceof Error && reason.name === "ShareError"
-		if (!(reason instanceof Error && reason.name === "AbortError"))
-			toast(named ? reason.message : "Could not copy the link.")
+		return toast(e instanceof Error && e.name === "ShareError" ? e.message : "Could not make the link.")
 	}
+	try {
+		return await navigator.share({ url: link })
+	} catch (e) {
+		if (e instanceof Error && e.name === "AbortError") return
+	}
+	const field = h("input", {
+		class: "link",
+		value: link,
+		readonly: true,
+		"aria-label": "Link to this canvas",
+	})
+	toast(field, [["Done", () => {}]])
+	field.select()
 }

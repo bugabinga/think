@@ -1,5 +1,5 @@
 import { type Config, config } from "./core/config"
-import { type Doc, LIMITS, load, toDoc, type View } from "./core/doc"
+import { clampZoom, type Doc, LIMITS, load, toDoc, type View } from "./core/doc"
 import { F, Graph, Link, NODE_SIZE } from "./core/graph"
 import { History } from "./core/history"
 import { Simulation } from "./core/physics"
@@ -101,6 +101,12 @@ export class App {
 		return toDoc(this.g, this.view)
 	}
 
+	/** Cancels the gesture that recorded the last undo step: everything goes back, nothing to redo. */
+	revert() {
+		const d = this.history.drop()
+		if (d) this.replace(d, true)
+	}
+
 	/** Ends a coalescing edit: the next change is its own undo step. */
 	seal() {
 		this.editKey = ""
@@ -148,6 +154,28 @@ export class App {
 	}
 
 	/** Sizes a node to its content. */
+	/** Frames every node in a screen of `w`×`h` px, at most at natural size. */
+	showAll(w: number, h: number) {
+		const g = this.g
+		let x0 = Infinity
+		let y0 = Infinity
+		let x1 = -Infinity
+		let y1 = -Infinity
+		for (let i = 0; i < g.nodeEnd; i++)
+			if (g.alive(i)) {
+				x0 = Math.min(x0, g.x[i] - g.hw[i])
+				x1 = Math.max(x1, g.x[i] + g.hw[i])
+				y0 = Math.min(y0, g.y[i] - g.hh[i])
+				y1 = Math.max(y1, g.y[i] + g.hh[i])
+			}
+		if (x0 > x1) return
+		const pad = 60
+		this.view.x = (x0 + x1) / 2
+		this.view.y = (y0 + y1) / 2
+		this.view.z = clampZoom(Math.min(1, (w - pad * 2) / (x1 - x0), (h - pad * 2) / (y1 - y0)))
+		this.emit()
+	}
+
 	/** Re-measures every node, e.g. once a font has loaded. */
 	refit() {
 		for (let i = 0; i < this.g.nodeEnd; i++) if (this.g.alive(i)) this.fit(i)

@@ -65,7 +65,8 @@ export function renderPanel(el: HTMLElement, app: App, pal: Palette, openNotes: 
 		parts.push(h("span", { class: "row" }, ...types))
 		if (depends) parts.push(iconButton(FLIP, "Flip direction", () => app.flip()))
 	}
-	if (N.size === 1) parts.push(iconButton(NOTES, "Notes", openNotes, { title: "Notes (Enter)" }))
+	if (N.size === 1)
+		parts.push(iconButton(NOTES, "Notes", openNotes, { class: "tool sq", title: "Notes (Enter)" }))
 	parts.push(
 		iconButton(TRASH, "Delete", () => app.deleteSelection(), {
 			class: "tool danger sq",

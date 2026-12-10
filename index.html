@@ -18,6 +18,7 @@
 			<button type="button" id="redo" aria-label="Redo" title="Redo (Shift+Ctrl/Cmd+Z)" disabled></button>
 		</div>
 		<div class="corner tr">
+			<button type="button" id="fit" aria-label="Show all" title="Show all (Home)" hidden></button>
 			<button type="button" id="share" aria-label="Share" title="Copy a link to this canvas"></button>
 		</div>
 		<div class="corner bl">
@@ -34,21 +35,23 @@
 				<dt>Select a link</dt><dd>Group, Depends, Loose, Opposes; flip direction</dd>
 				<dt>Shift-click / long-press</dt><dd>Add to or remove from selection</dd>
 				<dt>Space-drag / 2 fingers</dt><dd>Pan</dd>
-				<dt>Wheel / pinch</dt><dd>Zoom</dd>
-				<dt>Type</dt><dd>On a new node: its title</dd>
-				<dt>Enter</dt><dd>Open the selected node</dd>
-				<dt>Keys</dt><dd>Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z, Del, Esc, Ctrl/Cmd+A</dd>
+				<dt>Wheel / pinch</dt><dd>Zoom; Home shows everything</dd>
+				<dt class="keys">Type</dt><dd class="keys">On a new node: its title</dd>
+				<dt>Enter / double tap</dt><dd>Open a node: title, icon, notes</dd>
+				<dt class="keys">Keys</dt><dd class="keys">Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z, Del, Esc, Ctrl/Cmd+A</dd>
 			</dl>
 		</div>
 		<div id="panel" class="panel glass" role="toolbar" aria-label="Selection"></div>
 		<aside id="sheet" class="sheet glass" hidden aria-label="Node"></aside>
 		<div id="trash" class="trash glass" aria-hidden="true"></div>
-		<div id="banner" class="banner glass" role="status" hidden>
-			<span>Viewing a shared canvas</span>
-			<button type="button" id="keep" class="act">Keep as mine</button>
-			<button type="button" id="back" class="act">Back to mine</button>
+		<div class="messages">
+			<div id="banner" class="banner glass" role="status" hidden>
+				<span>Viewing a shared canvas</span>
+				<button type="button" id="keep" class="act">Keep as mine</button>
+				<button type="button" id="back" class="act">Back to mine</button>
+			</div>
+			<div id="toast" class="toast glass" role="status" aria-live="polite"></div>
 		</div>
-		<div id="toast" class="toast glass" role="status" aria-live="polite"></div>
 		<script type="module" src="/src/main.ts"></script>
 	</body>
 </html>

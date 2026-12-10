@@ -290,10 +290,19 @@ export class Input {
 		navigator.vibrate?.(12)
 	}
 
+	/** Opens a node for editing: a double tap or click on it. */
+	onOpen = (_node: number) => {}
+	private lastTap = { node: -1, t: 0 }
+
 	private tap(pr: Press) {
 		const app = this.app
 		if (pr.long) return
-		if (pr.kind === "node") pr.shift ? app.toggleNode(pr.target) : app.select([pr.target])
+		if (pr.kind === "node" && !pr.shift) {
+			const again = this.lastTap.node === pr.target && now() - this.lastTap.t < 400
+			this.lastTap = { node: again ? -1 : pr.target, t: now() }
+			app.select([pr.target])
+			if (again) this.onOpen(pr.target)
+		} else if (pr.kind === "node") app.toggleNode(pr.target)
 		else if (pr.kind === "link") pr.shift ? app.toggleLink(pr.target) : app.select([], [pr.target])
 		else if (app.selNodes.size || app.selLinks.size) app.select([])
 		else {
@@ -404,6 +413,29 @@ export class Input {
 			app.candidate = -1
 			app.ghost = []
 		}
+		this.holdTargets()
+	}
+
+	/**
+	 * Nodes near the dragged set that it is not linked to hold still: they are what you aim at, and
+	 * without this a target linked through a neighbour is pulled away as you approach.
+	 */
+	private holdTargets() {
+		const app = this.app
+		const g = app.g
+		const reach = (2 * app.cfg.snap) / app.view.z
+		for (let t = 0; t < g.nodeEnd; t++) {
+			if (!g.alive(t) || g.flags[t] & F.Pinned) continue
+			let near = false
+			for (const s of app.selNodes) {
+				if (g.linkBetween(s, t) >= 0) {
+					near = false
+					break
+				}
+				if (Math.abs(g.x[s] - g.x[t]) < g.hw[s] + g.hw[t] + reach && gap(g, s, t) < reach) near = true
+			}
+			if (near) g.vx[t] = g.vy[t] = 0
+		}
 	}
 
 	private endDrag(cancel: boolean) {
@@ -420,6 +452,7 @@ export class Input {
 		app.candidate = -1
 		app.ghost = []
 		app.trashHot = false
+		if (cancel) app.revert() // Escape or a second finger: the nodes go back where they were
 		this.trashShown = false
 		this.trash.classList.remove("show", "hot")
 		app.wake()
@@ -507,6 +540,9 @@ export class Input {
 		} else if ((k === "delete" || k === "backspace") && !app.dragging) {
 			ev.preventDefault()
 			app.deleteSelection()
+		} else if (k === "home") {
+			ev.preventDefault()
+			app.showAll(this.r.w, this.r.h)
 		} else if (k === "escape") {
 			if (this.mode) this.cancel()
 			app.select([])

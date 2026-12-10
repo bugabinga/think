@@ -23,6 +23,11 @@ export class History {
 		return d
 	}
 
+	/** Takes back the last recorded state without making it redoable: for a cancelled gesture. */
+	drop(): Doc | undefined {
+		return this.past.pop()
+	}
+
 	clear() {
 		this.past.length = this.future.length = 0
 	}
