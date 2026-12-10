@@ -24,9 +24,8 @@ const history = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && /^[zy]$/i.test
  */
 export class Namer {
 	private node = -1
-	/** The title before naming, and the undo depth then: Escape puts both back. */
-	private before = ""
-	private depth = 0
+	/** Where naming began, for Escape to go back to. */
+	private mark = { title: "", depth: 0 }
 	private cancelled = false
 	private readonly el = h("input", {
 		class: "namer",
@@ -45,6 +44,7 @@ export class Namer {
 		document.body.append(this.el)
 		this.el.addEventListener("input", () => app.setTitle(this.node, this.el.value))
 		this.el.addEventListener("keydown", (e) => {
+			if (e.isComposing) return // Enter or Escape there belongs to the input method
 			if (e.key === "Enter" || e.key === "Escape") {
 				e.preventDefault()
 				e.stopPropagation()
@@ -57,8 +57,7 @@ export class Namer {
 
 	/** Starts naming node `i`, optionally replacing its title with the first typed `text`. */
 	open(i: number, text?: string) {
-		this.before = this.app.g.title[i]
-		this.depth = this.app.history.depth
+		this.mark = this.app.markTitle(i)
 		this.cancelled = false
 		if (text !== undefined) this.app.setTitle(i, text)
 		this.node = this.r.naming = i
@@ -71,10 +70,7 @@ export class Namer {
 	private close() {
 		const i = this.node
 		if (i < 0) return
-		if (this.cancelled && this.app.g.alive(i) && this.app.g.title[i] !== this.before) {
-			this.app.setTitle(i, this.before)
-			if (this.app.history.depth > this.depth) this.app.history.drop() // the step naming made: none now
-		}
+		if (this.cancelled) this.app.cancelTitle(i, this.mark)
 		this.app.seal()
 		this.node = this.r.naming = -1
 		this.el.hidden = true

@@ -93,6 +93,28 @@ describe("doc", () => {
 			"emoji:🧠",
 		])
 	})
+	it("renumbers crafted sparse ids, so no pass over the canvas runs long", () => {
+		const d = parseDoc({
+			v: 1,
+			nodes: [
+				[199_999, 0, 0, 0, 0],
+				[7, 50, 0, 0, 0],
+			],
+			links: [[7, 199_999, 0]],
+		})
+		const g = new Graph()
+		load(g, d as never)
+		expect([g.nodeEnd, g.linkCount]).toEqual([2, 1])
+		const dense = {
+			v: 1,
+			nodes: [
+				[0, 0, 0, 0, 0],
+				[60, 0, 0, 0, 0],
+			],
+			links: [],
+		}
+		expect(parseDoc(dense)?.nodes.map((n) => n[0])).toEqual([0, 60]) // a doc saved here keeps its ids
+	})
 	it("rejects malformed or hostile input", () => {
 		const ok = { v: 1, nodes: [[0, 0, 0, 0, 0]], links: [] }
 		expect(parseDoc(ok)).not.toBeNull()

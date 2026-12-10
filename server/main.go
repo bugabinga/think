@@ -81,10 +81,17 @@ func main() {
 }
 
 func healthcheck(addr string) int {
-	_, port, _ := net.SplitHostPort(addr)
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return 1
+	}
 	c := http.Client{Timeout: 3 * time.Second}
 	res, err := c.Get("http://127.0.0.1:" + port + "/healthz")
-	if err != nil || res.StatusCode != http.StatusOK {
+	if err != nil {
+		return 1
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
 		return 1
 	}
 	return 0
@@ -224,6 +231,9 @@ func (s *store) put(r io.Reader) (string, error) {
 	}
 	if s.used+int64(len(b)) > s.quota {
 		s.evict(int64(len(b)) + s.quota/10) // room for more than this one, so a full store doesn't rescan on every share
+		if s.used+int64(len(b)) > s.quota {
+			return "", errFull // eviction could not free enough: the quota holds regardless
+		}
 	}
 	tmp, err := os.CreateTemp(s.dir, ".tmp-*")
 	if err != nil {

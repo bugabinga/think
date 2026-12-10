@@ -80,6 +80,7 @@ export function parseDoc(input: unknown): Doc | null {
 	if (d.v !== 1 || !Array.isArray(d.nodes) || !Array.isArray(d.links)) return null
 	if (d.nodes.length > LIMITS.nodes || d.links.length > LIMITS.links) return null
 	const ids = new Set<number>()
+	let top = -1
 	for (const r of d.nodes as unknown[]) {
 		if (!Array.isArray(r) || r.length < 5 || r.length > 8) return null
 		const [id, x, y, c, f, title, icon, note] = r
@@ -88,6 +89,7 @@ export function parseDoc(input: unknown): Doc | null {
 		if (!isInt(c, 0, LIMITS.colors) || !isInt(f, 0, 256)) return null
 		if (!isStr(title, LIMITS.title) || !isStr(icon, LIMITS.icon) || !isStr(note, LIMITS.note)) return null
 		ids.add(id)
+		top = Math.max(top, id)
 	}
 	for (const r of d.links as unknown[]) {
 		if (!Array.isArray(r) || r.length !== 3) return null
@@ -107,6 +109,13 @@ export function parseDoc(input: unknown): Doc | null {
 	}
 	// rebuild rather than pass through: unknown keys must not ride along into storage
 	const doc: Doc = { v: 1, nodes: d.nodes as NodeRec[], links: d.links as LinkRec[] }
+	// ids are slots: sparse ones would make every pass over the canvas long. A doc saved here never is
+	// (freed slots are reused), so only a crafted one is renumbered.
+	if (top >= 2 * ids.size + 64) {
+		const to = new Map([...ids].map((id, k) => [id, k]))
+		doc.nodes = doc.nodes.map(([id, ...r]) => [to.get(id), ...r] as NodeRec)
+		doc.links = doc.links.map(([a, b, t]) => [to.get(a), to.get(b), t] as LinkRec)
+	}
 	if (d.view) {
 		const { x, y, z } = d.view as View
 		doc.view = { x, y, z: clampZoom(z) }

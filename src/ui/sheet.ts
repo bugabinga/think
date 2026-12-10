@@ -113,7 +113,8 @@ export class Sheet {
 			oninput: (e) => app.setTitle(i, (e.target as HTMLInputElement).value),
 			onblur: () => app.seal(),
 			onkeydown: (e) => {
-				if ((e as KeyboardEvent).key === "Enter") (e.target as HTMLInputElement).blur()
+				const k = e as KeyboardEvent
+				if (k.key === "Enter" && !k.isComposing) (e.target as HTMLInputElement).blur()
 			},
 		})
 		const iconBtn = h("button", {

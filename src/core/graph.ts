@@ -97,6 +97,23 @@ export class Graph {
 		return (this.flags[i] & F.Alive) !== 0
 	}
 
+	/** The box around `nodes`, or every live node: [x0, y0, x1, y1], with x0 > x1 when there are none. */
+	bounds(nodes?: Iterable<number>): [number, number, number, number] {
+		let x0 = Infinity
+		let y0 = Infinity
+		let x1 = -Infinity
+		let y1 = -Infinity
+		const add = (i: number) => {
+			x0 = Math.min(x0, this.x[i] - this.hw[i])
+			x1 = Math.max(x1, this.x[i] + this.hw[i])
+			y0 = Math.min(y0, this.y[i] - this.hh[i])
+			y1 = Math.max(y1, this.y[i] + this.hh[i])
+		}
+		if (nodes) for (const i of nodes) add(i)
+		else for (let i = 0; i < this.nodeEnd; i++) if (this.alive(i)) add(i)
+		return [x0, y0, x1, y1]
+	}
+
 	radius(i: number) {
 		return Math.max(this.hw[i], this.hh[i])
 	}

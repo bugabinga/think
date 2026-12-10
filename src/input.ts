@@ -1,6 +1,7 @@
 import { type App, now } from "./app"
 import { clampZoom } from "./core/doc"
 import { F, type Graph } from "./core/graph"
+import { type Dir, freeSpot, step } from "./nav"
 import { speed, type Trail } from "./speed"
 import type { Renderer } from "./view/render"
 
@@ -200,7 +201,7 @@ export class Input {
 		if (this.mode === "pan") {
 			app.view.x -= dx / app.view.z
 			app.view.y -= dy / app.view.z
-			app.dirty = true
+			app.moved() // the user's own view: it is saved, and the view stops following a group
 			return
 		}
 		const pr = this.press
@@ -218,14 +219,12 @@ export class Input {
 	private up(ev: PointerEvent) {
 		if (!this.pointers.delete(ev.pointerId)) return
 		const cancel = ev.type === "pointercancel"
-		const app = this.app
 		if (this.mode === "pinch") {
 			if (this.pointers.size >= 2)
 				this.startPinch() // a third finger stays down: pinch with the other two
 			else {
 				this.mode = this.pointers.size ? "dead" : null
 				this.pinch = null
-				app.moved()
 			}
 			return
 		}
@@ -236,7 +235,6 @@ export class Input {
 		if (this.mode === "pan") {
 			this.mode = null
 			this.r.canvas.style.cursor = this.space ? "grab" : ""
-			app.moved()
 			return
 		}
 		const pr = this.press
@@ -286,7 +284,7 @@ export class Input {
 		v.z = clampZoom((p.z0 * Math.hypot(a.x - b.x, a.y - b.y)) / p.d0)
 		v.x = p.wx - ((a.x + b.x) / 2 - this.r.w / 2) / v.z
 		v.y = p.wy - ((a.y + b.y) / 2 - this.r.h / 2) / v.z
-		this.app.dirty = true
+		this.app.moved()
 	}
 
 	private longPress() {
@@ -343,7 +341,7 @@ export class Input {
 			g.vx[s] = g.vy[s] = 0
 		}
 		this.last = this.r.toWorld(pr.sx, pr.sy)
-		this.trail = [{ t: performance.now(), x: pr.sx, y: pr.sy }]
+		this.trail = [{ t: now(), x: pr.sx, y: pr.sy }]
 		this.r.canvas.style.cursor = "grabbing"
 		app.wake()
 		app.emit()
@@ -374,34 +372,36 @@ export class Input {
 		const g = app.g
 		const th = app.cfg.snap / app.view.z
 		const reach = 2 * th
-		let x0 = Number.POSITIVE_INFINITY
-		let x1 = Number.NEGATIVE_INFINITY
-		let y0 = Number.POSITIVE_INFINITY
-		let y1 = Number.NEGATIVE_INFINITY
+		// the selection in a coarse grid: each node then measures itself against the selected ones near it only
+		let big = 0
+		for (const s of app.selNodes) big = Math.max(big, g.radius(s))
+		const size = 2 * big + reach
+		const key = (cx: number, cy: number) => cx * 92821 + cy
+		const cells = new Map<number, number[]>()
 		for (const s of app.selNodes) {
-			x0 = Math.min(x0, g.x[s] - g.hw[s])
-			x1 = Math.max(x1, g.x[s] + g.hw[s])
-			y0 = Math.min(y0, g.y[s] - g.hh[s])
-			y1 = Math.max(y1, g.y[s] + g.hh[s])
+			const k = key(Math.floor(g.x[s] / size), Math.floor(g.y[s] / size))
+			const c = cells.get(k)
+			c ? c.push(s) : cells.set(k, [s])
 		}
+		const [x0, y0, x1, y1] = g.bounds(app.selNodes)
 		let best = -1
 		let bd = th
 		for (let t = 0; t < g.nodeEnd; t++) {
 			g.flags[t] &= ~F.Held
 			if (!g.alive(t) || g.flags[t] & F.Pinned) continue
-			if (
-				g.x[t] + g.hw[t] < x0 - reach ||
-				g.x[t] - g.hw[t] > x1 + reach ||
-				g.y[t] + g.hh[t] < y0 - reach ||
-				g.y[t] - g.hh[t] > y1 + reach
-			)
-				continue
-			let d = Number.POSITIVE_INFINITY
+			const out = reach + g.radius(t)
+			if (g.x[t] < x0 - out || g.x[t] > x1 + out || g.y[t] < y0 - out || g.y[t] > y1 + out) continue
+			const r = Math.ceil(g.radius(t) / size) + 1
+			const cx = Math.floor(g.x[t] / size)
+			const cy = Math.floor(g.y[t] / size)
+			let d = Infinity
 			let linked = false
-			for (const s of app.selNodes) {
-				d = Math.min(d, gap(g, s, t))
-				linked ||= g.linkBetween(s, t) >= 0
-			}
+			for (let i = cx - r; i <= cx + r; i++)
+				for (let j = cy - r; j <= cy + r; j++)
+					for (const s of cells.get(key(i, j)) ?? []) {
+						d = Math.min(d, gap(g, s, t))
+						linked ||= g.linkBetween(s, t) >= 0
+					}
 			if (d >= reach) continue
 			if (!linked) g.flags[t] |= F.Held
 			if (d < bd) {
@@ -443,7 +443,7 @@ export class Input {
 			app.candidate = -1
 			app.ghost = []
 		}
-		const t = performance.now()
+		const t = now()
 		this.trail.push({ t, ...this.screen })
 		app.sim.yank = speed(this.trail, t) / app.cfg.tearSpeed
 	}
@@ -541,7 +541,10 @@ export class Input {
 		const one =
 			app.selNodes.size === 1 && !app.selLinks.size ? (app.selNodes.values().next().value as number) : -1
 		const printable = ev.key.length === 1 && ev.key !== " " && !mod && !ev.altKey
-		if (one >= 0 && printable && !app.g.title[one]) {
+		if (k === "n" && printable) {
+			ev.preventDefault() // always a new node, even with an untitled one selected
+			this.onName(app.addNode(...freeSpot(app)))
+		} else if (one >= 0 && printable && !app.g.title[one]) {
 			ev.preventDefault() // typing on an untitled node names it
 			this.onName(one, ev.key)
 		} else if (one >= 0 && ev.key === "F2") {
@@ -576,68 +579,14 @@ export class Input {
 		} else if (k === "escape") {
 			if (this.mode) this.cancel()
 			app.select([])
-		} else if (k === "n" && !mod && !ev.altKey) {
-			ev.preventDefault()
-			this.onName(app.addNode(...this.freeSpot()))
 		} else if (k.startsWith("arrow") && !mod) {
 			ev.preventDefault()
-			this.step(k.slice(5) as "left" | "right" | "up" | "down", ev.shiftKey)
+			step(app, this.r.w, this.r.h, k.slice(5) as Dir, ev.shiftKey)
 		} else if (k === "l" && !mod && !ev.altKey && app.selNodes.size > 1) {
 			ev.preventDefault() // link the selection to the node selected last
 			const sel = [...app.selNodes]
 			const target = sel.pop() as number
 			app.link(sel, target)
-		}
-	}
-
-	/** A place near the middle of the screen where a new node overlaps none. */
-	private freeSpot(): [number, number] {
-		const { g, view } = this.app
-		for (let k = 0; ; k++) {
-			// a spiral outward from the centre, one node apart
-			const a = k * 2.4
-			const x = view.x + Math.cos(a) * 30 * Math.sqrt(k)
-			const y = view.y + Math.sin(a) * 30 * Math.sqrt(k)
-			let free = true
-			for (let i = 0; i < g.nodeEnd && free; i++)
-				if (g.alive(i) && Math.abs(g.x[i] - x) < g.hw[i] + 40 && Math.abs(g.y[i] - y) < g.hh[i] + 40)
-					free = false
-			if (free || k > 400) return [x, y]
-		}
-	}
-
-	/** Moves the selection to the nearest node in a direction (`extend`: adds it), and keeps it in view. */
-	private step(dir: "left" | "right" | "up" | "down", extend = false) {
-		const app = this.app
-		const { g, view } = app
-		const [dx, dy] = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[dir]
-		const from = [...app.selNodes].pop() // the node selected last: where the keyboard is
-		const fx = from === undefined ? view.x : g.x[from]
-		const fy = from === undefined ? view.y : g.y[from]
-		let best = -1
-		let bs = Infinity
-		for (let i = 0; i < g.nodeEnd; i++) {
-			if (!g.alive(i) || i === from || (extend && app.selNodes.has(i))) continue
-			const along = (g.x[i] - fx) * dx + (g.y[i] - fy) * dy
-			const across = Math.abs((g.x[i] - fx) * dy - (g.y[i] - fy) * dx)
-			if (from !== undefined && along <= 0) continue
-			const score = Math.abs(along) + 2 * across
-			if (score < bs) {
-				bs = score
-				best = i
-			}
-		}
-		if (best < 0) return
-		if (extend) {
-			app.selNodes.delete(best)
-			app.toggleNode(best) // added last: the next step goes on from it
-		} else app.select([best])
-		const mx = this.r.w / 2 / view.z - 80
-		const my = this.r.h / 2 / view.z - 100
-		if (Math.abs(g.x[best] - view.x) > mx || Math.abs(g.y[best] - view.y) > my) {
-			view.x = g.x[best]
-			view.y = g.y[best]
-			app.moved()
 		}
 	}
 }

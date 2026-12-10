@@ -47,19 +47,9 @@ export function drawClouds(
 	// one blur pass per tint: groups sharing a colour share a pass (their clouds merge, never stack)
 	const byTint = new Map<number, Group[]>()
 	for (const grp of groups) {
-		let x0 = Infinity
-		let y0 = Infinity
-		let x1 = -Infinity
-		let y1 = -Infinity
-		let tint = 0
-		for (const i of grp.nodes) {
-			if (!tint && g.color[i]) tint = g.color[i]
-			x0 = Math.min(x0, g.x[i] - g.hw[i])
-			x1 = Math.max(x1, g.x[i] + g.hw[i])
-			y0 = Math.min(y0, g.y[i] - g.hh[i])
-			y1 = Math.max(y1, g.y[i] + g.hh[i])
-		}
+		const [x0, y0, x1, y1] = g.bounds(grp.nodes)
 		if (x1 < L || x0 > R || y1 < T || y0 > B) continue
+		const tint = g.color[grp.nodes.find((i) => g.color[i]) ?? grp.nodes[0]]
 		const list = byTint.get(tint)
 		if (list) list.push(grp)
 		else byTint.set(tint, [grp])

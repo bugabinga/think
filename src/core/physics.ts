@@ -215,10 +215,12 @@ export class Simulation {
 						const touch = ri + g.radius(j) + 18
 						if (d < touch) {
 							f += 70 * (touch - d)
-							// overlapping on one exact line, every force acts along it: a little sideways noise
-							// breaks the symmetry, and stops as soon as they no longer overlap
-							ax += this.random() * 40 * (touch - d)
-							ay += this.random() * 40 * (touch - d)
+							// crowded on one exact axis, every force acts along it: a sideways nudge breaks the
+							// symmetry, and stops as soon as the pair leaves the axis
+							if (Math.abs(dx) < 0.01 * d || Math.abs(dy) < 0.01 * d) {
+								ax += this.random() * 40 * (touch - d)
+								ay += this.random() * 40 * (touch - d)
+							}
 						}
 						ax += (dx / d) * f
 						ay += (dy / d) * f

@@ -86,10 +86,18 @@ test("keyboard only: N places, typing names, arrows move between nodes", async (
 	expect(before).toHaveLength(1)
 	await page.keyboard.press("Delete")
 	expect((await state(page)).nodes).toHaveLength(2)
-	// Shift+arrows add to the selection, L links it to the node added last
-	await page.keyboard.press("Escape")
-	await page.keyboard.press("ArrowLeft")
-	for (const k of ["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown"]) await page.keyboard.press(`Shift+${k}`)
+	// N is always a new node, even with an untitled one selected; Shift+arrows add to the selection, the
+	// placed node included; L links it to the node added last
+	await page.keyboard.press("n")
+	await page.keyboard.press("Enter")
+	await page.keyboard.press("n")
+	expect((await state(page)).nodes).toHaveLength(4)
+	await page.keyboard.type("Four")
+	await page.keyboard.press("Enter")
+	for (const k of ["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown"]) {
+		await page.keyboard.press(`Shift+${k}`)
+		if ((await sel()).length === 2) break
+	}
 	expect(await sel()).toHaveLength(2)
 	const last = (await sel()).at(-1)
 	await page.keyboard.press("l")

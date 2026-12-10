@@ -123,6 +123,21 @@ describe("forces", () => {
 		}
 	})
 
+	it("linked nodes with long titles come to rest quickly", () => {
+		for (const hw of [26, 100, 150]) {
+			const g = new Graph()
+			const a = g.addNode(-60, 7)
+			const b = g.addNode(60, -7)
+			g.hw[a] = g.hw[b] = hw
+			g.addLink(a, b)
+			const s = new Simulation(g)
+			let still = 0
+			let k = 0
+			for (; k < 120 * 20 && still < 90; k++) still = s.step(STEP) < 4 ? still + 1 : 0
+			expect(k / 120).toBeLessThan(6) // seconds until the frame loop would put it to sleep
+		}
+	})
+
 	it("unlinked nodes never move", () => {
 		const g = new Graph()
 		g.addNode(0, 0)

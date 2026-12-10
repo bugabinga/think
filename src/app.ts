@@ -23,15 +23,12 @@ const clip = (s: string, max: number) =>
  * Application state and every command that changes it. Input and UI call commands; the renderer reads state.
  * Each command records undo history, wakes the simulation and notifies listeners.
  */
-
 export class App {
 	readonly g = new Graph()
 	readonly sim: Simulation
 	readonly history = new History()
 	readonly cfg: Config
 	readonly selNodes = new Set<number>()
-	/** A node just placed and selected, not chosen since: a tap on empty space places the next one. */
-	fresh = -1
 	readonly selLinks = new Set<number>()
 	readonly view: View = { x: 0, y: 0, z: 1 }
 	readonly fx: Fx[] = []
@@ -41,6 +38,10 @@ export class App {
 	readonly trail: { x: number; y: number; t: number }[] = []
 
 	/** Transient interaction state, drawn by the renderer. */
+	/** A node just placed and selected, not chosen since: a tap on empty space places the next one. */
+	fresh = -1
+	/** A node whose group the view keeps in sight while it settles after a link; -1 for none. */
+	follow = -1
 	hoverLink = -1
 	candidate = -1
 	ghost: number[] = []
@@ -104,9 +105,6 @@ export class App {
 		this.follow = -1
 	}
 
-	/** A node whose group the view keeps in sight while it settles after a link; -1 for none. */
-	follow = -1
-
 	/** Eases the view toward the followed group when it drifts off a `w`×`h` screen, if it fits there. */
 	keepInView(w: number, h: number) {
 		const { g, view: v } = this
@@ -117,18 +115,9 @@ export class App {
 			return
 		}
 		const nodes = this.sim.topo.groups.find((gr) => gr.nodes.includes(f))?.nodes ?? [f]
-		let x0 = Infinity
-		let y0 = Infinity
-		let x1 = -Infinity
-		let y1 = -Infinity
-		for (const i of nodes) {
-			x0 = Math.min(x0, g.x[i] - g.hw[i])
-			x1 = Math.max(x1, g.x[i] + g.hw[i])
-			y0 = Math.min(y0, g.y[i] - g.hh[i])
-			y1 = Math.max(y1, g.y[i] + g.hh[i])
-		}
-		const mx = w / 2 / v.z - 40 // half the screen, less room for the corner buttons and toolbar
-		const my = h / 2 / v.z - 64
+		const [x0, y0, x1, y1] = g.bounds(nodes)
+		const mx = (w / 2 - 40) / v.z // half the screen, less room for the corner buttons and toolbar
+		const my = (h / 2 - 64) / v.z
 		if (x1 - x0 > 2 * mx || y1 - y0 > 2 * my) return // too big to keep whole: leave the view be
 		const dx = x0 < v.x - mx ? x0 - v.x + mx : x1 > v.x + mx ? x1 - v.x - mx : 0
 		const dy = y0 < v.y - my ? y0 - v.y + my : y1 > v.y + my ? y1 - v.y - my : 0
@@ -182,6 +171,7 @@ export class App {
 		this.selLinks.clear()
 		this.born.clear()
 		this.candidate = this.hoverLink = this.fresh = this.follow = -1
+		this.editKey = "" // a title edit recorded against the old document goes on as its own step
 		this.ghost = []
 		this.dirty = true
 	}
@@ -208,18 +198,7 @@ export class App {
 
 	/** Frames every node in a screen of `w`×`h` px, at most at natural size. */
 	showAll(w: number, h: number) {
-		const g = this.g
-		let x0 = Infinity
-		let y0 = Infinity
-		let x1 = -Infinity
-		let y1 = -Infinity
-		for (let i = 0; i < g.nodeEnd; i++)
-			if (g.alive(i)) {
-				x0 = Math.min(x0, g.x[i] - g.hw[i])
-				x1 = Math.max(x1, g.x[i] + g.hw[i])
-				y0 = Math.min(y0, g.y[i] - g.hh[i])
-				y1 = Math.max(y1, g.y[i] + g.hh[i])
-			}
+		const [x0, y0, x1, y1] = this.g.bounds()
 		if (x0 > x1) return
 		const [px, py] = [60, 96] // clear of the corner buttons and the toolbar
 		this.view.x = (x0 + x1) / 2
@@ -228,8 +207,7 @@ export class App {
 		this.moved()
 	}
 
-	/** Re-measures every node, e.g. once a font has loaded. */
-	/** Sizes every node to its content; true if any size changed. */
+	/** Sizes every node to its content, e.g. once a font has loaded; true if any size changed. */
 	refit() {
 		let changed = false
 		for (let i = 0; i < this.g.nodeEnd; i++) if (this.g.alive(i)) changed = this.fit(i) || changed
@@ -265,9 +243,10 @@ export class App {
 	link(sources: Iterable<number>, target: number, record = true) {
 		const g = this.g
 		const t0 = now()
+		const added = [...sources].filter((s) => s !== target && g.linkBetween(s, target) < 0)
+		if (!added.length) return // nothing to link: no undo step, no effect
 		if (record) this.commit()
-		for (const s of sources) {
-			if (g.linkBetween(s, target) >= 0) continue
+		for (const s of added) {
 			g.inherit(s, target)
 			g.addLink(s, target, Link.Group)
 			this.fx.push({ k: "link", a: s, b: target, t0, d: 450 })
@@ -332,6 +311,22 @@ export class App {
 		this.emit()
 	}
 
+	/** Where a title edit of node `i` begins: for `cancelTitle`. */
+	markTitle(i: number) {
+		return { title: this.g.title[i], depth: this.history.depth }
+	}
+
+	/** Takes a title edit back to its `mark`, with the undo step it recorded, if any: as if never typed. */
+	cancelTitle(i: number, mark: { title: string; depth: number }) {
+		if (!this.g.alive(i) || this.g.title[i] === mark.title) return
+		this.g.title[i] = mark.title
+		this.fit(i)
+		if (this.history.depth > mark.depth) this.history.drop()
+		this.seal()
+		this.wake()
+		this.emit()
+	}
+
 	setIcon(i: number, icon: string) {
 		this.commit()
 		this.g.icon[i] = icon.length <= LIMITS.icon ? icon : ""
@@ -359,6 +354,15 @@ export class App {
 		this.selLinks.clear()
 		for (const i of nodes) this.selNodes.add(i)
 		for (const e of links) this.selLinks.add(e)
+		this.emit(false)
+	}
+
+	/** Adds node `i` to the selection, last: a placed node stays in it (the keyboard's Shift+arrows). */
+	extend(i: number) {
+		this.seal()
+		this.fresh = -1
+		this.selNodes.delete(i)
+		this.selNodes.add(i)
 		this.emit(false)
 	}
 
