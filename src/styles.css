@@ -494,6 +494,32 @@ svg {
 	border-top: 1px solid var(--line);
 }
 
+.toast {
+	position: fixed;
+	z-index: 4;
+	left: 50%;
+	top: max(14px, env(safe-area-inset-top));
+	transform: translate(-50%, -8px);
+	padding: 8px 14px;
+	border-radius: 18px;
+	opacity: 0;
+	pointer-events: none;
+	transition:
+		opacity 0.2s,
+		transform 0.2s;
+	white-space: nowrap;
+}
+.toast.show {
+	opacity: 1;
+	transform: translate(-50%, 0);
+	pointer-events: auto;
+}
+.toast .act {
+	margin-left: 10px;
+	color: var(--acc);
+	font-weight: 600;
+}
+
 /* icon picker */
 .picker {
 	display: flex;
@@ -535,30 +561,4 @@ svg {
 	position: static;
 	width: 22px;
 	height: 22px;
-}
-
-.toast {
-	position: fixed;
-	z-index: 4;
-	left: 50%;
-	top: max(14px, env(safe-area-inset-top));
-	transform: translate(-50%, -8px);
-	padding: 8px 14px;
-	border-radius: 18px;
-	opacity: 0;
-	pointer-events: none;
-	transition:
-		opacity 0.2s,
-		transform 0.2s;
-	white-space: nowrap;
-}
-.toast.show {
-	opacity: 1;
-	transform: translate(-50%, 0);
-	pointer-events: auto;
-}
-.toast button {
-	margin-left: 10px;
-	color: var(--acc);
-	font-weight: 600;
 }

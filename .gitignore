@@ -1,5 +1,6 @@
 node_modules/
-server/dist/
+server/dist/*
+!server/dist/.keep
 build/
 test-results/
 playwright-report/

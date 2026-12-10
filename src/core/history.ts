@@ -23,6 +23,10 @@ export class History {
 		return d
 	}
 
+	clear() {
+		this.past.length = this.future.length = 0
+	}
+
 	get canUndo() {
 		return this.past.length > 0
 	}

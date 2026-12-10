@@ -34,11 +34,42 @@ run = "vitest run"
 [tasks.build-web]
 description = "Build the web app into server/dist"
 depends = ["install"]
-run = "vite build"
+run = ["vite build", "touch server/dist/.keep"]
 sources = ["index.html", "src/**/*", "public/**/*", "vite.config.ts", "package-lock.json"]
 outputs = ["server/dist/index.html"]
 
 [tasks.e2e]
-description = "End-to-end tests in Chromium against the production build"
-depends = ["build-web"]
+description = "End-to-end tests in Chromium against the production server"
+depends = ["build"]
 run = "playwright test"
+
+[tasks.build]
+description = "Build the server binary with the web app embedded: build/think"
+depends = ["build-web"]
+dir = "server"
+run = "go build -trimpath -ldflags='-s -w' -o ../build/think ."
+
+[tasks.serve]
+description = "Run the production server locally on :8080"
+depends = ["build"]
+run = "THINK_DATA=build/data build/think"
+
+[tasks.image]
+description = "Build the OCI image think:latest (set CONTAINER=podman to use podman)"
+depends = ["build-web"]
+env = { CGO_ENABLED = "0", GOOS = "linux" }
+run = [
+  "cd server && go build -trimpath -ldflags='-s -w' -o ../build/linux/think .",
+  "mkdir -p build/data",
+  "${CONTAINER:-docker} build --tag think:latest .",
+]
+
+[tasks.check]
+description = "Everything: lint, unit, server and end-to-end tests"
+depends = ["lint", "test", "test-server", "e2e"]
+
+[tasks.test-server]
+description = "Server tests"
+depends = ["build-web"]
+dir = "server"
+run = "go vet ./... && go test ./..."

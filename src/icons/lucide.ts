@@ -1,4 +1,4 @@
-import type { IconEntry, IconSource } from "./index"
+import { type IconSource, rank } from "./index"
 
 type Node = [string, Record<string, string | number>]
 let icons: Map<string, Path2D> | undefined
@@ -47,24 +47,17 @@ export const lucide: IconSource = {
 	load() {
 		loading ??= import("lucide").then((m) => {
 			icons = new Map()
-			const seen = new Set<unknown>() // aliases share their icon: list each once
-			for (const [name, nodes] of Object.entries(m.icons)) {
-				if (seen.has(nodes)) continue
-				seen.add(nodes)
+			for (const [name, nodes] of Object.entries(m.icons))
 				icons.set(kebab(name), toPath(nodes as unknown as Node[]))
-			}
 		})
 		return loading
 	},
 	search(query, limit) {
 		const q = query.trim().toLowerCase().replaceAll(" ", "-")
-		const out: IconEntry[] = []
-		for (const name of icons?.keys() ?? []) {
-			if (q && !name.includes(q)) continue
-			out.push({ ref: `lucide:${name}`, label: name.replaceAll("-", " ") })
-			if (out.length >= limit) break
-		}
-		return out
+		return rank([...(icons?.keys() ?? [])], q, (name) => name, limit).map((name) => ({
+			ref: `lucide:${name}`,
+			label: name.replaceAll("-", " "),
+		}))
 	},
 	draw(ctx, name, x, y, size, color) {
 		if (!icons) return false

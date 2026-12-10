@@ -1,0 +1,126 @@
+import { expect, test } from "@playwright/test"
+import { at, link, open, place, state } from "./helpers"
+
+let errors: string[]
+test.beforeEach(async ({ page }) => {
+	errors = await open(page)
+})
+test.afterEach(() => expect(errors).toEqual([]))
+
+test("link types and direction are set in the toolbar, with one undo step each", async ({ page }) => {
+	const [a, b] = await place(page, [
+		[600, 400],
+		[300, 300],
+	])
+	await link(page, b, a)
+	const pa = await at(page, a)
+	const pb = await at(page, b)
+	await page.mouse.click((pa.x + pb.x) / 2, (pa.y + pb.y) / 2)
+	await expect(page.locator("#panel .count")).toHaveText("1 link · Group")
+	await page.getByRole("button", { name: "Depends" }).click()
+	await expect(page.locator("#panel .count")).toHaveText("1 link · Depends")
+	await page.getByRole("button", { name: "Flip direction" }).click()
+	expect((await state(page)).links).toEqual([[a, b, 1]])
+	await page.keyboard.press("Control+z")
+	expect((await state(page)).links).toEqual([[b, a, 1]])
+	await page.keyboard.press("Control+z")
+	expect((await state(page)).links).toEqual([[b, a, 0]])
+})
+
+test("the sheet edits title, icon and notes; titles widen the node", async ({ page }) => {
+	const [a] = await place(page, [[500, 400]])
+	const p = await at(page, a)
+	await page.mouse.click(p.x, p.y)
+	await page.keyboard.press("Enter")
+	const title = page.getByRole("textbox", { name: "Title" })
+	await expect(title).toBeFocused()
+	await title.fill("A rather long title for a node")
+	expect(await page.evaluate((a) => window.think.app.g.hw[a], a)).toBeGreaterThan(80)
+	// one undo step for the whole title
+	await title.press("Enter")
+	await page.locator("#undo").click()
+	expect(await page.evaluate((a) => window.think.app.g.title[a], a)).toBe("")
+	await page.locator("#redo").click()
+
+	await page.getByRole("button", { name: "Icon" }).click()
+	await page.getByRole("searchbox", { name: "Search icons" }).fill("rocket")
+	await page.getByRole("option").first().click()
+	expect(await page.evaluate((a) => window.think.app.g.icon[a], a)).toBe("emoji:🚀")
+	await page.getByRole("button", { name: "Icon" }).click()
+	await page.getByRole("button", { name: "Icons", exact: true }).click()
+	await page.getByRole("searchbox", { name: "Search icons" }).fill("house")
+	await page.getByRole("option", { name: "house", exact: true }).click()
+	expect(await page.evaluate((a) => window.think.app.g.icon[a], a)).toBe("lucide:house")
+
+	await page.getByRole("button", { name: "Edit notes" }).click()
+	const notes = page.getByRole("textbox", { name: "Notes" })
+	await notes.fill(
+		'# Heading\n\n- one\n- **two**\n\n<img src=x onerror="window.pwned=1"><script>window.pwned=1</script>[x](javascript:window.pwned=1)',
+	)
+	await title.focus()
+	const md = page.locator(".md")
+	await expect(md.locator("h1")).toHaveText("Heading")
+	await expect(md.locator("strong")).toHaveText("two")
+	expect(await md.locator("script").count()).toBe(0)
+	expect(await md.locator("[onerror]").count()).toBe(0)
+	expect(await md.locator('a[href^="javascript"]').count()).toBe(0)
+	await page.waitForTimeout(200)
+	expect(await page.evaluate(() => (window as unknown as { pwned?: number }).pwned)).toBeUndefined()
+
+	await page.keyboard.press("Escape")
+	await expect(page.locator("#sheet")).toBeHidden()
+})
+
+test("a share link opens the canvas without touching your own, until you keep it", async ({
+	page,
+	context,
+}) => {
+	await context.grantPermissions(["clipboard-read", "clipboard-write"])
+	const [a, b] = await place(page, [
+		[600, 400],
+		[300, 300],
+	])
+	await link(page, b, a)
+	await page.locator("#share").click()
+	await expect(page.locator("#toast")).toContainText("Link copied")
+	const url = await page.evaluate(() => navigator.clipboard.readText())
+	expect(url).toContain("#c=")
+	// change the own canvas, then open the link
+	await page.mouse.click(1000, 650)
+	await page.keyboard.press("Escape")
+	await page.mouse.click(1000, 650)
+	expect((await state(page)).nodes).toHaveLength(3)
+	await page.goto(url)
+	await expect(page.locator("#toast")).toContainText("Viewing a shared canvas")
+	expect((await state(page)).nodes).toHaveLength(2)
+	await page.getByRole("button", { name: "Back to mine" }).click()
+	await expect.poll(async () => (await state(page)).nodes.length).toBe(3)
+	expect(page.url()).not.toContain("#")
+})
+
+test("large canvases are shared through the server", async ({ page, context }) => {
+	await context.grantPermissions(["clipboard-read", "clipboard-write"])
+	await page.evaluate(() => {
+		const nodes = Array.from({ length: 400 }, (_, i) => [
+			i,
+			(i % 20) * 90,
+			Math.floor(i / 20) * 90,
+			i % 8,
+			0,
+			Math.random().toString(36),
+		])
+		window.think.app.replace({ v: 1, nodes, links: [] } as never)
+	})
+	await page.locator("#share").click()
+	await expect(page.locator("#toast")).toContainText("Link copied")
+	const url = await page.evaluate(() => navigator.clipboard.readText())
+	expect(url).toMatch(/#s=[\w-]{16}$/)
+	await page.goto("about:blank")
+	await page.goto(url)
+	await expect(page.locator("#toast")).toContainText("Viewing a shared canvas")
+	expect((await state(page)).nodes).toHaveLength(400)
+	await page.goto("/#s=AAAAAAAAAAAAAAAA")
+	await expect(page.locator("#toast")).toContainText("broken")
+	// the browser logs the expected 404 of the missing snapshot
+	errors = errors.filter((e) => !e.includes("404"))
+})

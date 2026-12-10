@@ -13,7 +13,7 @@ function toSegment(px: number, py: number, ax: number, ay: number, bx: number, b
 	const dy = by - ay
 	const l = dx * dx + dy * dy
 	let t = l ? ((px - ax) * dx + (py - ay) * dy) / l : 0
-	t = t < 0 ? 0 : t > 1 ? 1 : t
+	t = Math.max(0, Math.min(1, t))
 	return Math.hypot(px - ax - t * dx, py - ay - t * dy)
 }
 

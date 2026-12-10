@@ -100,12 +100,15 @@ export class App {
 		this.history.push(toDoc(this.g))
 	}
 
-	/** Replaces everything with a document (loading, undo, redo). */
-	replace(doc: Doc, keepView = false) {
+	/**
+	 * Replaces everything with a document. Undo and redo keep the view and the selected nodes that still exist
+	 * (node ids are stable); link ids are not, so selected links are dropped.
+	 */
+	replace(doc: Doc, undoing = false) {
 		load(this.g, doc)
 		for (let i = 0; i < this.g.nodeEnd; i++) if (this.g.alive(i)) this.fit(i)
-		if (doc.view && !keepView) Object.assign(this.view, doc.view)
-		this.selNodes.clear()
+		if (doc.view && !undoing) Object.assign(this.view, doc.view)
+		for (const i of this.selNodes) if (!undoing || !this.g.alive(i)) this.selNodes.delete(i)
 		this.selLinks.clear()
 		this.born.clear()
 		this.candidate = -1

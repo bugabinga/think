@@ -1,4 +1,4 @@
-import type { IconEntry, IconSource } from "./index"
+import { type IconSource, rank } from "./index"
 
 const FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'
 let data: [string, string][] | undefined
@@ -16,14 +16,10 @@ export const emoji: IconSource = {
 		return loading
 	},
 	search(query, limit) {
-		const q = query.trim().toLowerCase()
-		const out: IconEntry[] = []
-		for (const [e, words] of data ?? []) {
-			if (q && !words.includes(q)) continue
-			out.push({ ref: `emoji:${e}`, label: words.split(" ", 4).join(" ") })
-			if (out.length >= limit) break
-		}
-		return out
+		return rank(data ?? [], query.trim().toLowerCase(), ([, words]) => words, limit).map(([e, words]) => ({
+			ref: `emoji:${e}`,
+			label: words.split(" ", 4).join(" "),
+		}))
 	},
 	draw(ctx, name, x, y, size) {
 		ctx.font = `${size}px ${FONT}`

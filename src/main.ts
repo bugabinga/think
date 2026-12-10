@@ -4,11 +4,13 @@ import { App } from "./app"
 import { STEP } from "./core/physics"
 import { whenIconsLoad } from "./icons"
 import { Input } from "./input"
+import { isShareLink, readShareLink, shareLink } from "./share"
 import { loadLocal, saveLocal } from "./store"
 import { $, h, svg } from "./ui/dom"
 import { HELP, REDO, SHARE, TRASH, TUNE, UNDO } from "./ui/icons"
 import { renderPanel } from "./ui/panel"
 import { Sheet } from "./ui/sheet"
+import { toast } from "./ui/toast"
 import { loadTuning, tunePanel } from "./ui/tune"
 import { measure, Renderer } from "./view/render"
 import { onThemeChange, palette } from "./view/theme"
@@ -74,11 +76,12 @@ addEventListener("keydown", (e) => {
 	}
 })
 
-/* persistence: debounced while working, immediately when the page goes away */
+/* persistence: debounced while working, immediately when the page goes away; never while viewing a share */
 let saveTimer = 0
 let loaded = false
+let viewing = false
 const save = () => {
-	if (loaded) saveLocal(app.doc())
+	if (loaded && !viewing) saveLocal(app.doc())
 }
 addEventListener("pagehide", save)
 document.addEventListener("visibilitychange", () => {
@@ -104,11 +107,6 @@ whenIconsLoad(() => {
 })
 addEventListener("resize", () => renderer.resize())
 renderer.resize()
-document.fonts.ready.then(() => {
-	// titles were measured with a fallback font until now
-	for (let i = 0; i < app.g.nodeEnd; i++) if (app.g.alive(i)) app.fit(i)
-	app.dirty = true
-})
 
 /* frame loop: fixed-step physics while awake, redraw when something changed */
 let last = performance.now()
@@ -149,9 +147,61 @@ function frame(t: number) {
 	}
 }
 
-loadLocal().then((doc) => {
+/* sharing: a link to a snapshot; opening one shows it without touching your own canvas until you keep it */
+const EMPTY = { v: 1 as const, nodes: [], links: [] }
+const leaveShare = () => {
+	viewing = false
+	history.replaceState(null, "", location.pathname + location.search)
+}
+async function openShared() {
+	if (!isShareLink(location.hash)) return false
+	const doc = await readShareLink(location.hash)
+	if (!doc) {
+		leaveShare()
+		toast("This share link is broken or has expired.")
+		return false
+	}
+	save()
+	viewing = true
+	app.replace(doc)
+	app.history.clear()
+	app.emit()
+	toast("Viewing a shared canvas", [
+		[
+			"Keep as mine",
+			() => {
+				leaveShare()
+				save()
+				toast("Kept. It replaced your previous canvas.")
+			},
+		],
+		[
+			"Back to mine",
+			async () => {
+				leaveShare()
+				app.replace((await loadLocal()) ?? EMPTY)
+				app.history.clear()
+				app.emit()
+			},
+		],
+	])
+	return true
+}
+addEventListener("hashchange", () => openShared())
+$("share").onclick = async () => {
+	try {
+		const url = await shareLink(app.doc())
+		await navigator.clipboard.writeText(url)
+		toast("Link copied")
+	} catch (e) {
+		toast(e instanceof Error && e.message.endsWith(".") ? e.message : "Could not copy the link.")
+	}
+}
+
+Promise.all([loadLocal(), document.fonts.ready]).then(async ([doc]) => {
 	if (doc) app.replace(doc)
 	loaded = true
+	await openShared()
 	app.emit()
 	requestAnimationFrame(frame)
 })

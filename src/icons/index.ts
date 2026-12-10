@@ -24,6 +24,23 @@ export interface IconSource {
 	): boolean
 }
 
+/**
+ * Items matching a query, best first: the text equals it, then starts with it, then has a word starting
+ * with it, then contains it. An empty query lists items in their own order.
+ */
+export function rank<T>(items: T[], q: string, text: (t: T) => string, limit: number): T[] {
+	if (!q) return items.slice(0, limit)
+	const tiers: T[][] = [[], [], [], []]
+	for (const it of items) {
+		const s = text(it)
+		const k = s.indexOf(q)
+		if (k < 0) continue
+		const tier = s === q ? 0 : k === 0 ? 1 : /[\s-]/.test(s[k - 1]) ? 2 : 3
+		tiers[tier].push(it)
+	}
+	return tiers.flat().slice(0, limit)
+}
+
 import { emoji } from "./emoji"
 import { lucide } from "./lucide"
 
