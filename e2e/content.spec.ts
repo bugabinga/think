@@ -179,3 +179,17 @@ test("large canvases are shared through the server", async ({ page, context }) =
 	// the browser logs the expected 404 of the missing snapshot
 	errors = errors.filter((e) => !e.includes("404"))
 })
+
+test("typing on a selected untitled node names it", async ({ page }) => {
+	const [a] = await place(page, [[600, 400]])
+	const p = await at(page, a)
+	await page.mouse.click(p.x, p.y)
+	await page.keyboard.type("Idea")
+	await expect(page.locator("#sheet .title")).toHaveValue("Idea")
+	const title = () => page.evaluate((i) => window.think.app.g.title[i], a)
+	expect(await title()).toBe("Idea")
+	// one undo step for the whole title
+	await page.keyboard.press("Escape")
+	await page.keyboard.press("Control+z")
+	await expect.poll(title).toBe("")
+})

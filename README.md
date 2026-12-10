@@ -7,18 +7,19 @@ No accounts, no tracking. Your canvas lives in your browser; share a snapshot as
 
 ## Use
 
-| Do             | Gesture                                                                                             |
-| -------------- | --------------------------------------------------------------------------------------------------- |
-| New idea       | tap empty space (first tap only clears the selection)                                               |
-| Link           | drag a node onto another, drop when the ghost link shows                                            |
-| Move a cluster | drag slowly: linked nodes follow                                                                    |
-| Tear a link    | yank a node away fast                                                                               |
-| Cut links      | swipe across them on empty space                                                                    |
-| Select several | shift-click or long-press; dragging the group links all of them to the target                       |
-| Delete         | drag an unlinked selection to the bin, or <kbd>Del</kbd>                                            |
-| Pan / zoom     | two fingers, space-drag, wheel, pinch                                                               |
-| Edit           | <kbd>Enter</kbd> or the toolbar: title, icon, colour, notes (Markdown)                              |
-| Undo / redo    | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>, or the corner buttons |
+| Do              | Gesture                                                                                             |
+| --------------- | --------------------------------------------------------------------------------------------------- |
+| New idea        | tap empty space (first tap only clears the selection)                                               |
+| Link            | drag a node onto another, drop when the ghost link shows                                            |
+| Move a cluster  | drag slowly: linked nodes follow                                                                    |
+| Tear a link     | yank a node away fast                                                                               |
+| Cut links       | swipe across them on empty space                                                                    |
+| Select several  | shift-click or long-press; dragging the group links all of them to the target                       |
+| Delete          | drag an unlinked selection to the bin, or <kbd>Del</kbd>                                            |
+| Pan / zoom      | two fingers, space-drag, wheel, pinch                                                               |
+| Name a new idea | just type while it is selected                                                                      |
+| Edit            | <kbd>Enter</kbd> or the toolbar: title, icon, colour, notes (Markdown)                              |
+| Undo / redo     | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>, or the corner buttons |
 
 Link types — set in the toolbar:
 

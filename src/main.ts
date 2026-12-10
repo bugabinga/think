@@ -57,15 +57,20 @@ renderer.canvas.addEventListener("pointerdown", () => {
 
 undoBtn.onclick = () => app.undo()
 redoBtn.onclick = () => app.redo()
+/* Enter opens the selected node; typing on an untitled one starts its title */
 addEventListener("keydown", (e) => {
 	if (
-		e.key === "Enter" &&
-		!(e.target as HTMLElement).closest("input,textarea,button,[contenteditable]") &&
-		app.selNodes.size === 1
-	) {
-		e.preventDefault()
-		sheet.show()
-	}
+		app.selNodes.size !== 1 ||
+		(e.target as HTMLElement).closest("input,textarea,button,[contenteditable],[tabindex]")
+	)
+		return
+	const [i] = app.selNodes
+	const typing =
+		e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey && !app.g.title[i]
+	if (e.key !== "Enter" && !typing) return
+	e.preventDefault()
+	if (typing) app.setTitle(i, e.key)
+	sheet.show()
 })
 
 app.listen(() => {

@@ -49,7 +49,9 @@ export class Sheet {
 	show() {
 		this.open = true
 		this.sync()
-		this.el.querySelector<HTMLInputElement>(".title")?.focus()
+		const t = this.el.querySelector<HTMLInputElement>(".title")
+		t?.focus()
+		t?.setSelectionRange(t.value.length, t.value.length)
 	}
 
 	close() {
