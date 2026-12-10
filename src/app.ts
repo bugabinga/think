@@ -98,8 +98,43 @@ export class App {
 		for (const f of this.listeners) f()
 	}
 
-	/** The view moved: a frame, and the view goes with the next save. */
+	/** The view moved: a frame, and the view goes with the next save. The user's own move ends following. */
 	moved() {
+		this.dirty = this.viewMoved = true
+		this.follow = -1
+	}
+
+	/** A node whose group the view keeps in sight while it settles after a link; -1 for none. */
+	follow = -1
+
+	/** Eases the view toward the followed group when it drifts off a `w`×`h` screen, if it fits there. */
+	keepInView(w: number, h: number) {
+		const { g, view: v } = this
+		const f = this.follow
+		if (f < 0 || this.dragging) return
+		if (!g.alive(f)) {
+			this.follow = -1
+			return
+		}
+		const nodes = this.sim.topo.groups.find((gr) => gr.nodes.includes(f))?.nodes ?? [f]
+		let x0 = Infinity
+		let y0 = Infinity
+		let x1 = -Infinity
+		let y1 = -Infinity
+		for (const i of nodes) {
+			x0 = Math.min(x0, g.x[i] - g.hw[i])
+			x1 = Math.max(x1, g.x[i] + g.hw[i])
+			y0 = Math.min(y0, g.y[i] - g.hh[i])
+			y1 = Math.max(y1, g.y[i] + g.hh[i])
+		}
+		const mx = w / 2 / v.z - 40 // half the screen, less room for the corner buttons and toolbar
+		const my = h / 2 / v.z - 64
+		if (x1 - x0 > 2 * mx || y1 - y0 > 2 * my) return // too big to keep whole: leave the view be
+		const dx = x0 < v.x - mx ? x0 - v.x + mx : x1 > v.x + mx ? x1 - v.x - mx : 0
+		const dy = y0 < v.y - my ? y0 - v.y + my : y1 > v.y + my ? y1 - v.y - my : 0
+		if (!dx && !dy) return
+		v.x += dx * 0.1
+		v.y += dy * 0.1
 		this.dirty = this.viewMoved = true
 	}
 
@@ -146,7 +181,7 @@ export class App {
 		for (const i of this.selNodes) if (!keep || !this.g.alive(i)) this.selNodes.delete(i)
 		this.selLinks.clear()
 		this.born.clear()
-		this.candidate = this.hoverLink = this.fresh = -1
+		this.candidate = this.hoverLink = this.fresh = this.follow = -1
 		this.ghost = []
 		this.dirty = true
 	}
@@ -218,6 +253,7 @@ export class App {
 		this.wake() // a linked node it was placed on makes room
 		this.select([i])
 		this.fresh = i
+		this.editKey = `title:${i}` // naming it right away is part of placing it: one undo step
 		this.emit()
 		return i
 	}
@@ -237,6 +273,7 @@ export class App {
 			this.fx.push({ k: "link", a: s, b: target, t0, d: 450 })
 		}
 		this.fx.push({ k: "ring", i: target, t0, d: 320 })
+		this.follow = target
 		this.wake()
 		this.emit()
 	}

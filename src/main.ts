@@ -77,11 +77,15 @@ sheet.onShow = (i, s) => {
 	const y = (g.y[i] - view.y) * view.z + h / 2
 	const rx = g.hw[i] * view.z + 16
 	const ry = g.hh[i] * view.z + 16
-	if (x + rx < s.left || x - rx > s.right || y + ry < s.top || y - ry > s.bottom) return
+	const side = s.left > w / 3 // sheet on the right, else at the bottom
+	const right = side ? s.left : w
+	// the selection toolbar sits over the bottom of the free side: the node goes above it too
+	const p = panel.getBoundingClientRect()
+	const bottom = Math.min(side ? h : s.top, panel.classList.contains("show") && p.left < right ? p.top : h)
+	if (x + rx < right && y + ry < bottom) return
 	const before = { x: view.x, y: view.y }
-	if (s.left > w / 3)
-		view.x = g.x[i] - (s.left / 2 - w / 2) / view.z // sheet on the right
-	else view.y = g.y[i] - (s.top / 2 - h / 2) / view.z // bottom sheet
+	if (x + rx > right) view.x = g.x[i] - (right / 2 - w / 2) / view.z
+	if (y + ry > bottom) view.y = g.y[i] - (bottom / 2 - h / 2) / view.z
 	restore = { x: restore?.x ?? before.x, y: restore?.y ?? before.y, ax: view.x, ay: view.y }
 	app.moved()
 }
@@ -90,6 +94,11 @@ undoBtn.onclick = () => app.undo()
 redoBtn.onclick = () => app.redo()
 /* Enter or a double tap opens the selected node in the sheet; typing on an untitled one names it in place */
 input.onOpen = () => sheet.show()
+/* a clicked button gives focus back: Enter and Space belong to the canvas again */
+addEventListener("click", (e) => {
+	const b = e.detail > 0 && (e.target as Element).closest?.("button")
+	if (b && !b.closest(".sheet")) b.blur()
+})
 input.onName = (i, text) => {
 	if (!sheet.open) return namer.open(i, text)
 	if (text) app.setTitle(i, text) // the sheet is open: its title field takes the name
@@ -146,12 +155,14 @@ function frame(t: number) {
 		} else if (n && (speed < 4 || app.sim.exhausted)) {
 			if (++still > 45) {
 				app.awake = false
+				app.follow = -1
 				app.g.vx.fill(0)
 				app.g.vy.fill(0)
 				app.unsaved = true // the layout settled somewhere new
 				session.save()
 			}
 		} else if (n) still = 0
+		app.keepInView(renderer.w, renderer.h)
 		app.dirty = true
 	}
 	if (renderer.animating) app.dirty = true

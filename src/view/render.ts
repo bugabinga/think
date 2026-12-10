@@ -94,12 +94,14 @@ export class Renderer {
 		const w = Math.max(g.hw[i] * 2 - PAD * 2 - iw, 56)
 		const cx = g.x[i] + iw / 2
 		const c = g.color[i] < this.inks.length ? g.color[i] : 0
+		const z = Math.max(v.z, 0.8) // zoomed far out, the name is still readable, over a node it outgrows
+		const dark = z > v.z // and then on the canvas, not on the node, in the canvas's ink
 		return {
-			x: (cx - w / 2 - v.x) * v.z + this.w / 2,
-			y: (g.y[i] - 10 - v.y) * v.z + this.h / 2,
+			x: (cx - v.x) * v.z + this.w / 2 - (w / 2) * z,
+			y: (g.y[i] - v.y) * v.z + this.h / 2 - 10 * z,
 			w,
-			z: v.z,
-			ink: this.inks[c],
+			z,
+			ink: dark ? "" : this.inks[c],
 		}
 	}
 

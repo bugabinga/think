@@ -63,6 +63,24 @@ test("the first change to a shared canvas says it is not saved, and offers to ke
 	await expect.poll(() => stored(page)).toEqual(["SHARED", ""])
 })
 
+test("opening a share in a tab with undo history changes nothing, so warns of nothing", async ({
+	page,
+	context,
+}) => {
+	await canvas(page, ["mine"])
+	await page.mouse.click(300, 600)
+	await page.keyboard.press("Enter")
+	const hash = await shareOf(context, ["SHARED"])
+	await page.evaluate((h) => {
+		location.hash = h
+	}, hash)
+	await expect(page.locator("#banner")).toBeVisible()
+	await page.waitForTimeout(1500) // the layout settles; a settle is not a change
+	await expect(page.locator("#toast")).not.toContainText("not saved")
+	await page.locator("#back").click()
+	await expect(page.locator("#toast")).not.toHaveClass(/show/)
+})
+
 test("leaving and re-entering a share quickly never saves it as your own", async ({ page, context }) => {
 	await canvas(page, ["mine", "also mine"])
 	const hash = await shareOf(context, ["SHARED"])

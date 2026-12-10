@@ -16,7 +16,7 @@ describe("app", () => {
 		a.select([m])
 		expect(a.fresh).toBe(-1)
 	})
-	it("typing a title is one undo step; the next edit is its own", () => {
+	it("naming a new node is part of placing it; a later edit is its own step", () => {
 		const a = app()
 		const n = a.addNode(0, 0)
 		for (const t of ["I", "Id", "Idea"]) a.setTitle(n, t)
@@ -25,9 +25,25 @@ describe("app", () => {
 		a.undo()
 		expect(a.g.title[n]).toBe("Idea")
 		a.undo()
-		expect(a.g.title[n]).toBe("")
-		a.undo()
 		expect(a.g.nodeCount).toBe(0)
+		expect(a.history.canUndo).toBe(false)
+	})
+	it("linking follows the group; the user's own view move ends it", () => {
+		const a = app()
+		const n = a.addNode(0, 0)
+		const m = a.addNode(5000, 0)
+		a.link([n], m)
+		expect(a.follow).toBe(m)
+		a.view.z = 0.1 // the pair fits on screen, but its right end is off it
+		a.view.x = a.view.y = 0
+		a.sim.sync()
+		a.keepInView(800, 600)
+		expect(a.view.x).toBeGreaterThan(0)
+		a.view.x = 2500 // the whole pair in view: nothing to do
+		a.keepInView(800, 600)
+		expect(a.view.x).toBe(2500)
+		a.moved()
+		expect(a.follow).toBe(-1)
 	})
 	it("undo keeps the selected nodes that still exist", () => {
 		const a = app()

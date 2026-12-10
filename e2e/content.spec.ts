@@ -189,9 +189,37 @@ test("typing on a selected untitled node names it", async ({ page }) => {
 	const title = () => page.evaluate((i) => window.think.app.g.title[i], a)
 	expect(await title()).toBe("Idea")
 	// one undo step for the whole title
-	await page.keyboard.press("Escape")
+	await page.keyboard.press("Enter")
 	await page.keyboard.press("Control+z")
 	await expect.poll(title).toBe("")
+})
+
+test("Escape takes a name back; F2 renames; Ctrl+Z in a new node's name takes back node and name", async ({
+	page,
+}) => {
+	const nodes = async () => (await state(page)).nodes.length
+	await page.mouse.click(600, 400)
+	await page.keyboard.type("Idea")
+	await page.keyboard.press("Escape")
+	const a = (await state(page)).nodes[0]
+	const title = () => page.evaluate((i) => window.think.app.g.title[i], a)
+	expect([await title(), await nodes()]).toEqual(["", 1])
+	await page.keyboard.press("F2")
+	await page.keyboard.type("Kept")
+	await page.keyboard.press("Enter")
+	await page.keyboard.press("F2")
+	await expect(page.locator(".namer")).toHaveValue("Kept")
+	await page.keyboard.type("!")
+	await page.keyboard.press("Escape")
+	expect(await title()).toBe("Kept")
+	// a new node and its first name are one step
+	await place(page, [[300, 600]])
+	await page.keyboard.type("Gone")
+	expect(await nodes()).toBe(2)
+	await page.keyboard.press("Control+z")
+	await expect(page.locator(".namer")).toBeHidden()
+	expect(await nodes()).toBe(1)
+	expect(await title()).toBe("Kept")
 })
 
 test("when the clipboard refuses, the link is shown to copy by hand", async ({ page }) => {

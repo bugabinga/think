@@ -49,9 +49,11 @@ export function startSession(app: App) {
 		app.emit(false)
 	}
 	let warned = false
+	let unwarn = () => {}
 	const show = (doc: Doc, shared: boolean) => {
 		viewing = shared
 		warned = false
+		unwarn() // about the canvas being left
 		banner.hidden = !shared
 		app.replace(doc) // asleep: the layout stays exactly as it was left
 		app.awake = false
@@ -93,6 +95,7 @@ export function startSession(app: App) {
 		clearHash()
 		viewing = false
 		banner.hidden = true
+		unwarn()
 		app.unsaved = true
 		save()
 		if (!writable) return toast("Kept here, but it cannot be saved.")
@@ -129,7 +132,11 @@ export function startSession(app: App) {
 		// the first change to a shared canvas: say where it goes
 		if (viewing && !warned && app.history.canUndo) {
 			warned = true
-			toast("Changes to a shared canvas are not saved unless you keep it.", [["Keep as mine", keep]], 8000)
+			unwarn = toast(
+				"Changes to a shared canvas are not saved unless you keep it.",
+				[["Keep as mine", keep]],
+				8000,
+			)
 		}
 	})
 	addEventListener("pagehide", save)

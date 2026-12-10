@@ -86,6 +86,21 @@ test("keyboard only: N places, typing names, arrows move between nodes", async (
 	expect(before).toHaveLength(1)
 	await page.keyboard.press("Delete")
 	expect((await state(page)).nodes).toHaveLength(2)
+	// Shift+arrows add to the selection, L links it to the node added last
+	await page.keyboard.press("Escape")
+	await page.keyboard.press("ArrowLeft")
+	for (const k of ["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown"]) await page.keyboard.press(`Shift+${k}`)
+	expect(await sel()).toHaveLength(2)
+	const last = (await sel()).at(-1)
+	await page.keyboard.press("l")
+	const links = await page.evaluate(() => {
+		const g = window.think.app.g
+		const out: number[][] = []
+		for (let e = 0; e < g.linkEnd; e++) if (g.linkAlive[e]) out.push([g.a[e], g.b[e]])
+		return out
+	})
+	expect(links).toHaveLength(1)
+	expect(links[0][1]).toBe(last)
 })
 
 test("Escape closes the sheet for good: selecting another node later does not bring it back", async ({

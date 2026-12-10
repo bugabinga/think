@@ -45,6 +45,10 @@ export class History {
 		this.past.length = this.future.length = this.nodes = 0
 	}
 
+	/** Steps that can be undone. */
+	get depth() {
+		return this.past.length
+	}
 	get canUndo() {
 		return this.past.length > 0
 	}

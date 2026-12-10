@@ -112,6 +112,17 @@ describe("dragging", () => {
 })
 
 describe("forces", () => {
+	it("linked nodes dropped on one exact line still spread apart", () => {
+		for (const vertical of [false, true]) {
+			const g = new Graph()
+			const hub = g.addNode(0, 0)
+			for (const d of [90, 92, 95]) g.addLink(g.addNode(vertical ? 0 : d, vertical ? d : 0), hub)
+			const s = new Simulation(g)
+			for (let k = 0; k < 1500; k++) s.step(STEP)
+			expect(metrics(g).overlap).toBe(0)
+		}
+	})
+
 	it("unlinked nodes never move", () => {
 		const g = new Graph()
 		g.addNode(0, 0)

@@ -544,6 +544,9 @@ export class Input {
 		if (one >= 0 && printable && !app.g.title[one]) {
 			ev.preventDefault() // typing on an untitled node names it
 			this.onName(one, ev.key)
+		} else if (one >= 0 && ev.key === "F2") {
+			ev.preventDefault() // rename in place
+			this.onName(one)
 		} else if (one >= 0 && ev.key === "Enter") {
 			ev.preventDefault()
 			this.onOpen(one)
@@ -578,7 +581,12 @@ export class Input {
 			this.onName(app.addNode(...this.freeSpot()))
 		} else if (k.startsWith("arrow") && !mod) {
 			ev.preventDefault()
-			this.step(k.slice(5) as "left" | "right" | "up" | "down")
+			this.step(k.slice(5) as "left" | "right" | "up" | "down", ev.shiftKey)
+		} else if (k === "l" && !mod && !ev.altKey && app.selNodes.size > 1) {
+			ev.preventDefault() // link the selection to the node selected last
+			const sel = [...app.selNodes]
+			const target = sel.pop() as number
+			app.link(sel, target)
 		}
 	}
 
@@ -598,18 +606,18 @@ export class Input {
 		}
 	}
 
-	/** Moves the selection to the nearest node in a direction, and keeps it in view. */
-	private step(dir: "left" | "right" | "up" | "down") {
+	/** Moves the selection to the nearest node in a direction (`extend`: adds it), and keeps it in view. */
+	private step(dir: "left" | "right" | "up" | "down", extend = false) {
 		const app = this.app
 		const { g, view } = app
 		const [dx, dy] = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[dir]
-		const from = app.selNodes.values().next().value
+		const from = [...app.selNodes].pop() // the node selected last: where the keyboard is
 		const fx = from === undefined ? view.x : g.x[from]
 		const fy = from === undefined ? view.y : g.y[from]
 		let best = -1
 		let bs = Infinity
 		for (let i = 0; i < g.nodeEnd; i++) {
-			if (!g.alive(i) || i === from) continue
+			if (!g.alive(i) || i === from || (extend && app.selNodes.has(i))) continue
 			const along = (g.x[i] - fx) * dx + (g.y[i] - fy) * dy
 			const across = Math.abs((g.x[i] - fx) * dy - (g.y[i] - fy) * dx)
 			if (from !== undefined && along <= 0) continue
@@ -620,7 +628,10 @@ export class Input {
 			}
 		}
 		if (best < 0) return
-		app.select([best])
+		if (extend) {
+			app.selNodes.delete(best)
+			app.toggleNode(best) // added last: the next step goes on from it
+		} else app.select([best])
 		const mx = this.r.w / 2 / view.z - 80
 		const my = this.r.h / 2 / view.z - 100
 		if (Math.abs(g.x[best] - view.x) > mx || Math.abs(g.y[best] - view.y) > my) {
