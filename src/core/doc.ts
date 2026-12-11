@@ -41,9 +41,9 @@ export function toDoc(g: Graph, view?: View): Doc {
 	for (let i = 0; i < g.nodeEnd; i++) {
 		if (!g.alive(i)) continue
 		const r: NodeRec = [i, round(g.x[i]), round(g.y[i]), g.color[i], g.flags[i] & KEPT_FLAGS]
-		const text = [g.title[i], g.icon[i], g.note[i]]
-		while (text.length && !text[text.length - 1]) text.pop()
-		r.push(...text)
+		if (g.title[i] || g.icon[i] || g.note[i]) r[5] = g.title[i]
+		if (g.icon[i] || g.note[i]) r[6] = g.icon[i]
+		if (g.note[i]) r[7] = g.note[i]
 		nodes.push(r)
 	}
 	for (let e = 0; e < g.linkEnd; e++) if (g.linkAlive[e]) links.push([g.a[e], g.b[e], g.type[e] as Link])

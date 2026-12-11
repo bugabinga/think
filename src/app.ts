@@ -282,14 +282,15 @@ export class App {
 		this.emit()
 	}
 
-	/** Cuts a link (blade). The caller commits once per gesture. */
-	cut(e: number) {
-		this.tearFx(e)
-		const ends = [this.g.a[e], this.g.b[e]]
-		this.g.removeLink(e)
-		this.selLinks.delete(e)
-		if (e === this.hoverLink) this.hoverLink = -1
-		this.wake(ends)
+	/** One blade segment: warm each cut's neighbourhood as it was cut, then notify once. */
+	cut(links: number | Iterable<number>) {
+		for (const e of typeof links === "number" ? [links] : links) {
+			this.tearFx(e)
+			this.g.removeLink(e)
+			this.selLinks.delete(e)
+			if (e === this.hoverLink) this.hoverLink = -1
+			this.wake([this.g.a[e], this.g.b[e]])
+		}
 		this.emit()
 	}
 

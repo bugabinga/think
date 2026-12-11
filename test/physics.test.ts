@@ -365,6 +365,36 @@ describe("stability", () => {
 })
 
 describe("thawing", () => {
+	it("adding a distant frozen chain does not change a local pull or its neighbouring link forces", () => {
+		function pull(distant: number) {
+			const g = new Graph()
+			for (const [x, y] of [
+				[0, 0],
+				[120, 10],
+				[250, 20],
+				[90, 60],
+				[190, 65],
+			])
+				g.addNode(x, y)
+			for (let i = 0; i <= distant; i++) {
+				const j = g.addNode(20000 + i * 120, 5000)
+				if (i) g.addLink(j - 1, j)
+			}
+			g.addLink(0, 1, Link.Loose)
+			g.addLink(1, 2, Link.Loose)
+			g.addLink(3, 4, Link.Loose) // frozen, but its midpoint still repels the moving links
+			const s = new Simulation(g)
+			s.freeze()
+			s.thaw([0])
+			s.step(STEP)
+			g.x[0] -= 480 // past resting stretch: 1 thaws and its other link acts this step
+			for (let i = 0; i < 80; i++) s.step(STEP)
+			expect(g.x[1]).not.toBe(120)
+			return [g.x.slice(0, 5), g.y.slice(0, 5)]
+		}
+		expect(pull(543)).toEqual(pull(0))
+	})
+
 	it("a link loaded long thaws nothing: only a pull beyond how it was found does", () => {
 		const g = new Graph()
 		const xs = [0, 100, 200, 1400, 1500]

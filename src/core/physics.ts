@@ -115,12 +115,42 @@ export class Simulation {
 	private rad = new Float64Array(0)
 	/** Per node: seconds since interaction last warmed it. */
 	private cold = new Float32Array(0)
-	private warm = new Uint8Array(0)
 	/** The grid holds no or old positions (a new document): stir rebuilds it before looking near. */
 	private gridStale = true
 	/** Link midpoints. */
 	private links = new Grid()
 	private mid = new Float64Array(0)
+	/** Warm incident links in slot order, for a local step on a mostly frozen canvas. */
+	private active = new Int32Array(0)
+	/** Include links reached by thawing during the spring pass, even midway through a word. */
+	private includeLinks(i: number) {
+		for (const e of this.g.linksOf(i)) this.active[e >>> 5] |= 1 << (e & 31)
+	}
+
+	private nextLink(e: number, local: boolean) {
+		if (!local) return e
+		let w = e >>> 5
+		let bits = this.active[w] & (-1 << (e & 31))
+		while (!bits && ++w < this.active.length) bits = this.active[w]
+		return bits ? 32 * w + 31 - Math.clz32(bits & -bits) : this.g.linkEnd
+	}
+
+	private localLinks() {
+		const g = this.g
+		if (g.linkEnd < 512) return false
+		let degree = 0
+		for (let i = 0; i < g.nodeEnd; i++) {
+			if (!g.degree[i] || this.cold[i] > EXHAUST) continue
+			degree += g.degree[i]
+			if (degree > g.linkEnd / 8) return false // a dense step is cheaper in slot order directly
+		}
+		if (this.active.length < Math.ceil(g.linkEnd / 32))
+			this.active = new Int32Array(Math.ceil(g.linkCapacity / 32))
+		this.active.fill(0)
+		for (let i = 0; i < g.nodeEnd; i++) if (g.degree[i] && this.cold[i] <= EXHAUST) this.includeLinks(i)
+		return true
+	}
+
 	private stepCount = 0
 	/** Seconds since the last interaction. */
 	private idle = 0
@@ -138,8 +168,7 @@ export class Simulation {
 		this.cfg = cfg
 	}
 
-	/** Recomputes derived topology if the graph's structure changed. */
-	sync(): Topology {
+	private size() {
 		const g = this.g
 		if (this.strain.length < g.linkCapacity) {
 			const n = g.linkCapacity
@@ -158,13 +187,18 @@ export class Simulation {
 		}
 		if (this.rad.length < g.nodeCapacity) {
 			this.gridStale = true
-			this.warm = new Uint8Array(g.nodeCapacity)
 			const cold = new Float32Array(g.nodeCapacity) // new nodes are warm
 			cold.set(this.cold)
 			this.cold = cold
 			this.rad = new Float64Array(g.nodeCapacity)
 			this.grid.size(g.nodeCapacity) // no grid yet: nothing near
 		}
+	}
+
+	/** Interaction needs the buffers immediately; only drawing and stepping need derived topology. */
+	sync(): Topology {
+		this.size()
+		const g = this.g
 		if (this.topoVersion !== g.topology) {
 			this.topoVersion = g.topology
 			this.topo = topology(g)
@@ -235,23 +269,25 @@ export class Simulation {
 		this.sampledAt = -1 // settled() measures from here: what moved before does not count
 		this.anyWarm = true
 		const g = this.g
-		this.sync()
+		this.size()
 		const cold = this.cold
 		const seeds = nodes ? [...nodes].filter((i) => i < g.nodeEnd) : []
 		if (!nodes || seeds.length > g.nodeEnd / 2) return cold.fill(0) // most of it: all of it, at once
 		if (!seeds.length) return
 		if (this.gridStale) this.buildGrid()
-		const warm = this.warm
-		warm.fill(0, 0, g.nodeEnd)
-		for (const i of seeds) warm[i] = 1
-		for (let h = 1; h <= HOPS; h++)
-			for (let e = 0; e < g.linkEnd; e++)
-				if (g.linkAlive[e]) {
-					const a = g.a[e]
-					const b = g.b[e]
-					if (warm[a] === h && !warm[b]) warm[b] = h + 1
-					else if (warm[b] === h && !warm[a]) warm[a] = h + 1
+		let front = seeds
+		const reached = new Set(seeds)
+		for (let h = 0; h < HOPS && front.length; h++) {
+			const next: number[] = []
+			for (const i of front)
+				for (const j of g.neighbours(i)) {
+					if (reached.has(j)) continue
+					reached.add(j)
+					next.push(j)
 				}
+			front = next
+		}
+		for (const i of reached) cold[i] = 0
 		// and what lies near, linked or not: through the grid, as last binned
 		const { grid } = this
 		const span = Math.ceil(HEAT / CELL)
@@ -266,10 +302,9 @@ export class Simulation {
 							if (j < g.nodeEnd && grid.in(j, gx, gy)) {
 								const dx = g.x[j] - g.x[i]
 								const dy = g.y[j] - g.y[i]
-								if (dx * dx + dy * dy < H2) warm[j] = 1
+								if (dx * dx + dy * dy < H2) cold[j] = 0
 							}
 			}
-		for (let i = 0; i < g.nodeEnd; i++) if (warm[i]) cold[i] = 0
 	}
 
 	/**
@@ -317,7 +352,9 @@ export class Simulation {
 		// springs, and tearing of links pulled out of the dragged set
 		const params = [Link.Group, Link.Depends, Link.Loose, Link.Opposes].map((t) => typeParams(c, t))
 		const cold = this.cold
-		for (let e = 0; e < g.linkEnd; e++) {
+		const local = this.localLinks()
+		if (local) this.strain.fill(0)
+		for (let e = this.nextLink(0, local); e < g.linkEnd; e = this.nextLink(e + 1, local)) {
 			if (!g.linkAlive[e]) continue
 			const fa = cold[g.a[e]] > EXHAUST
 			const fb = cold[g.b[e]] > EXHAUST
@@ -349,6 +386,7 @@ export class Simulation {
 				// pulled far: what it pulls on comes along, and so on down the line
 				if (fa) cold[a] = cold[b]
 				else cold[b] = cold[a]
+				if (local) this.includeLinks(fa ? a : b)
 			}
 			const pa = flags[a] & F.Pinned
 			const pb = flags[b] & F.Pinned
@@ -377,8 +415,8 @@ export class Simulation {
 			} else this.hold[e] = pa !== pb ? Math.max(0, this.hold[e] - dt * 2) : 0
 		}
 
-		if (slow && c.freeLink > 0) this.pushLinksOffFreeNodes(c.freeLink * sdt)
-		if (slow && c.linkLink > 0) this.spreadLinks(c.linkLink * sdt * 0.5, c.linkRange)
+		if (slow && c.freeLink > 0) this.pushLinksOffFreeNodes(c.freeLink * sdt, local)
+		if (slow && c.linkLink > 0) this.spreadLinks(c.linkLink * sdt * 0.5, c.linkRange, local)
 
 		if (c.cohesion > 0) {
 			const k = c.cohesion * dt
@@ -510,11 +548,11 @@ export class Simulation {
 	}
 
 	/** A link lying over an unlinked node bends away from it; the node stays put. */
-	private pushLinksOffFreeNodes(k: number) {
+	private pushLinksOffFreeNodes(k: number, local: boolean) {
 		const g = this.g
 		const { x, y, vx, vy, flags, degree } = g
 		const { grid, rad, cold } = this
-		for (let e = 0; e < g.linkEnd; e++) {
+		for (let e = this.nextLink(0, local); e < g.linkEnd; e = this.nextLink(e + 1, local)) {
 			if (!g.linkAlive[e]) continue
 			const a = g.a[e]
 			const b = g.b[e]
@@ -562,21 +600,42 @@ export class Simulation {
 	}
 
 	/** Link midpoints repel each other: parallel links spread and angles fan out. */
-	private spreadLinks(k: number, range: number) {
+	private spreadLinks(k: number, range: number, local: boolean) {
 		const g = this.g
 		const { x, y, vx, vy, flags } = g
 		const { links, mid, cold } = this
 		const frozen = (e: number) => cold[g.a[e]] > EXHAUST && cold[g.b[e]] > EXHAUST
+		let left = Infinity,
+			right = -Infinity,
+			top = Infinity,
+			bottom = -Infinity
+		if (local) {
+			// Frozen links still repel warm ones, but only within range of a warm midpoint.
+			for (let e = this.nextLink(0, true); e < g.linkEnd; e = this.nextLink(e + 1, true)) {
+				if (!g.linkAlive[e]) continue
+				const mx = (x[g.a[e]] + x[g.b[e]]) * 0.5
+				const my = (y[g.a[e]] + y[g.b[e]]) * 0.5
+				left = Math.min(left, mx - range)
+				right = Math.max(right, mx + range)
+				top = Math.min(top, my - range)
+				bottom = Math.max(bottom, my + range)
+			}
+			if (right < left) return
+		}
 		links.clear()
 		for (let e = 0; e < g.linkEnd; e++)
 			if (g.linkAlive[e]) {
-				mid[e * 2] = (x[g.a[e]] + x[g.b[e]]) * 0.5
-				mid[e * 2 + 1] = (y[g.a[e]] + y[g.b[e]]) * 0.5
+				const mx = (x[g.a[e]] + x[g.b[e]]) * 0.5
+				if (local && (mx < left || mx > right)) continue
+				const my = (y[g.a[e]] + y[g.b[e]]) * 0.5
+				if (local && (my < top || my > bottom)) continue
+				mid[e * 2] = mx
+				mid[e * 2 + 1] = my
 				links.add(e, mid[e * 2], mid[e * 2 + 1])
 			}
 		const R2 = range * range
 		const span = Math.ceil(range / CELL)
-		for (let e = 0; e < g.linkEnd; e++) {
+		for (let e = this.nextLink(0, local); e < g.linkEnd; e = this.nextLink(e + 1, local)) {
 			if (!g.linkAlive[e] || frozen(e)) continue // a frozen pair moves nothing; a mixed one is met from its warm side
 			const mx = mid[e * 2]
 			const my = mid[e * 2 + 1]

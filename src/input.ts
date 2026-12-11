@@ -94,7 +94,16 @@ export class Input {
 		let bd = tol
 		for (let e = 0; e < g.linkEnd; e++) {
 			if (!g.linkAlive[e]) continue
-			const d = toSegment(x, y, g.x[g.a[e]], g.y[g.a[e]], g.x[g.b[e]], g.y[g.b[e]])
+			const a = g.a[e]
+			const b = g.b[e]
+			if (
+				Math.min(g.x[a], g.x[b]) > x + bd ||
+				Math.max(g.x[a], g.x[b]) < x - bd ||
+				Math.min(g.y[a], g.y[b]) > y + bd ||
+				Math.max(g.y[a], g.y[b]) < y - bd
+			)
+				continue
+			const d = toSegment(x, y, g.x[a], g.y[a], g.x[b], g.y[b])
 			if (d < bd) {
 				bd = d
 				best = e
@@ -362,13 +371,9 @@ export class Input {
 			c ? c.push(s) : cells.set(k, [s])
 		}
 		const [x0, y0, x1, y1] = g.bounds(app.selNodes)
-		// neighbours of the set, wherever they are: one pass over the links
-		const linked = new Uint8Array(g.nodeEnd)
-		for (let e = 0; e < g.linkEnd; e++)
-			if (g.linkAlive[e]) {
-				if (app.selNodes.has(g.a[e])) linked[g.b[e]] = 1
-				if (app.selNodes.has(g.b[e])) linked[g.a[e]] = 1
-			}
+		// One dragged node needs only a pair lookup for the few targets within reach.
+		const linked = !atGrab && app.selNodes.size > 1 ? new Uint8Array(g.nodeEnd) : null
+		if (linked) for (const s of app.selNodes) for (const t of g.neighbours(s)) linked[t] = 1
 		const grab = (this.press as Press).target
 		let best = -1
 		let bd = th
@@ -399,14 +404,15 @@ export class Input {
 			// not aimed at (yet). Near at the grab: only once the gap halved over a long drag, or dropped right onto
 			// it (a short drag in a crowd is tidying, not linking, even one that bumps a neighbour)
 			if (this.travel < 24 || (was !== undefined && !onto && (d > was / 2 || this.travel < 60))) continue
-			if (!linked[t]) g.flags[t] |= F.Held
+			const adjacent = g.linkBetween(grab, t) >= 0
+			if (!(linked ? linked[t] : adjacent)) g.flags[t] |= F.Held
 			if (d < bd) {
 				bd = d
 				best = t
 			}
 			const dg = gap(g, grab, t)
 			// a neighbour pulled along is near, but already linked: nothing to link it to
-			if (dg < nd && g.linkBetween(grab, t) < 0) {
+			if (dg < nd && !adjacent) {
 				nd = dg
 				near = t
 			}
@@ -481,11 +487,16 @@ export class Input {
 		const g = app.g
 		const a = this.r.toWorld(this.bladeAt.x, this.bladeAt.y)
 		const b = this.r.toWorld(sx, sy)
+		const crossed: number[] = []
 		for (let e = 0; e < g.linkEnd; e++) {
 			if (!g.linkAlive[e]) continue
 			if (!segmentsMeet(a.x, a.y, b.x, b.y, g.x[g.a[e]], g.y[g.a[e]], g.x[g.b[e]], g.y[g.b[e]])) continue
-			if (!this.cuts++) app.commit()
-			app.cut(e)
+			crossed.push(e)
+		}
+		if (crossed.length) {
+			if (!this.cuts) app.commit()
+			this.cuts += crossed.length
+			app.cut(crossed)
 		}
 		this.bladeAt = { x: sx, y: sy }
 		app.trail.push({ x: sx, y: sy, t: now() })

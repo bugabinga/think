@@ -57,7 +57,16 @@ export class Graph {
 
 	private freeNodes: number[] = []
 	private freeLinks: number[] = []
-	private byPair = new Map<number, number>()
+	/** Incident links keyed by neighbour: pair lookup and local walks share the same index. */
+	private incident: (Map<number, number> | undefined)[] = []
+
+	linksOf(i: number): Iterable<number> {
+		return this.incident[i]?.values() ?? []
+	}
+
+	neighbours(i: number): Iterable<number> {
+		return this.incident[i]?.keys() ?? []
+	}
 
 	constructor() {
 		this.growNodes(256)
@@ -160,20 +169,22 @@ export class Graph {
 	}
 
 	linkBetween(a: number, b: number): number {
-		return this.byPair.get(pairKey(a, b)) ?? -1
+		return this.incident[a]?.get(b) ?? -1
 	}
 
 	/** Adds a link; returns -1 for a self link or when the pair is already linked. */
 	addLink(a: number, b: number, type: Link = Link.Group): number {
-		const k = pairKey(a, b)
-		if (a === b || this.byPair.has(k) || !this.alive(a) || !this.alive(b)) return -1
+		if (a === b || this.incident[a]?.has(b) || !this.alive(a) || !this.alive(b)) return -1
 		const e = this.freeLinks.pop() ?? this.linkEnd++
 		while (e >= this.linkCapacity) this.growLinks(this.linkCapacity * 2)
 		this.a[e] = a
 		this.b[e] = b
 		this.type[e] = type
 		this.linkAlive[e] = 1
-		this.byPair.set(k, e)
+		this.incident[a] ??= new Map()
+		this.incident[b] ??= new Map()
+		this.incident[a].set(b, e)
+		this.incident[b].set(a, e)
 		this.degree[a]++
 		this.degree[b]++
 		this.topology++
@@ -183,7 +194,8 @@ export class Graph {
 	removeLink(e: number) {
 		if (!this.linkAlive[e]) return
 		this.linkAlive[e] = 0
-		this.byPair.delete(pairKey(this.a[e], this.b[e]))
+		this.incident[this.a[e]]?.delete(this.b[e])
+		this.incident[this.b[e]]?.delete(this.a[e])
 		for (const i of [this.a[e], this.b[e]]) if (--this.degree[i] === 0) this.vx[i] = this.vy[i] = 0
 		this.freeLinks.push(e)
 		this.topology++
@@ -206,7 +218,7 @@ export class Graph {
 		this.flags.fill(0)
 		this.linkAlive.fill(0)
 		this.degree.fill(0)
-		this.byPair.clear()
+		this.incident = []
 		this.freeNodes = []
 		this.freeLinks = []
 		this.nodeEnd = this.linkEnd = 0
@@ -233,5 +245,3 @@ export class Graph {
 		this.flags[b] |= F.Linked
 	}
 }
-
-const pairKey = (a: number, b: number) => (a < b ? a * 0x100000 + b : b * 0x100000 + a)

@@ -59,7 +59,16 @@ Install [mise](https://mise.jdx.dev), then run `mise install` for the Node and G
 Set `CHROMIUM` to a Chromium executable if Playwright’s browser is not installed; set `E2E_PORT` to run against a different local port.
 A canvas holds up to 10,000 ideas and 40,000 links; these are document limits, not responsiveness targets.
 
-## Host
+## Deploy
+
+[think.apps.bugabinga.net](https://think.apps.bugabinga.net) runs the `main` branch of `vcs:think`.
+[Luci](https://ci.bugabinga.net) checks each push before publishing the tested binary as `registry.bugabinga.net/think/web`.
+Toad deploys that revision by image digest, checks `/healthz`, and keeps shared snapshots on the `data` volume across replacements.
+
+For a local gesture benchmark, `node bench/canvas.mjs <production-url> [comparison-url]` measures drag, cut and placement with real Chromium input on two seeded graph sizes.
+The reported interval ends at the next app frame, not display scanout.
+
+## Host elsewhere
 
 ```sh
 mise run image
