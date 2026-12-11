@@ -200,6 +200,12 @@ export class App {
 					break
 				}
 		this.wake(changed.filter((i) => this.g.alive(i)).concat(neighbours(this.g, changed)))
+		// what came back is selected: a delete undone can be deleted again, or moved, at once
+		const back = changed.filter((i) => this.g.alive(i) && !(before[i * 4] > 0))
+		if (back.length) {
+			this.selNodes.clear()
+			for (const i of back) this.selNodes.add(i)
+		}
 		this.emit()
 	}
 

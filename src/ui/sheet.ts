@@ -18,6 +18,7 @@ function iconCanvas(ref: string, color: string, size = 22) {
 }
 
 const ink = () => getComputedStyle(document.body).color
+const coarse = () => matchMedia("(pointer: coarse)").matches
 
 /**
  * The node sheet: title, icon and markdown notes of the selected node. All node content is edited here,
@@ -73,7 +74,7 @@ export class Sheet {
 		this.sync()
 		if (this.node >= 0) this.onShow(this.node, this.el.getBoundingClientRect())
 		// on touch, no keyboard rising over every sheet opened: the title is a tap away
-		if (matchMedia("(pointer: coarse)").matches) return this.el.focus()
+		if (coarse()) return this.el.focus()
 		const t = this.el.querySelector<HTMLInputElement>(".title")
 		t?.focus()
 		t?.setSelectionRange(t.value.length, t.value.length)
@@ -232,10 +233,12 @@ export class Sheet {
 			),
 		)
 		this.source.load().then(fill, () => grid.replaceChildren("Icons are unavailable offline."))
-		queueMicrotask(() => {
-			search.focus()
-			search.select() // the last search, ready to be typed over
-		})
+		// the last search, ready to be typed over; on touch no keyboard unasked: it would cover the icons
+		if (!coarse())
+			queueMicrotask(() => {
+				search.focus()
+				search.select()
+			})
 		return h("div", { class: "picker" }, tabs, search, grid)
 	}
 

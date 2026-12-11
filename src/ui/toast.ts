@@ -50,7 +50,9 @@ export function undoable(app: App, nodes: number, links: number, cut = "Cut") {
 	const step = `${history.pushes}:${history.depth}`
 	const current = () => step === `${history.pushes}:${history.depth}`
 	const hide = toast(
-		nodes ? `Deleted ${count(nodes, "node")}` : `${cut} ${count(links, "link")}`,
+		nodes
+			? `Deleted ${count(nodes, "node")}${links ? ` and ${count(links, "link")}` : ""}`
+			: `${cut} ${count(links, "link")}`,
 		[["Undo", () => current() && app.undo()]],
 		5000,
 	)
@@ -64,8 +66,11 @@ export function undoable(app: App, nodes: number, links: number, cut = "Cut") {
 /** Deletes the selection, saying so. `record` false: the gesture already recorded undo history. */
 export function deleteSelected(app: App, record = true) {
 	if (app.dragging) return // a second finger on the bin button: what is dragged stays
-	const nodes = app.selNodes.size
-	const links = app.selLinks.size
+	const { g, selNodes, selLinks } = app
+	const nodes = selNodes.size
+	let links = 0 // the selected ones, and those that go with the nodes
+	for (let e = 0; e < g.linkEnd; e++)
+		if (g.linkAlive[e] && (selLinks.has(e) || selNodes.has(g.a[e]) || selNodes.has(g.b[e]))) links++
 	app.deleteSelection(record)
 	undoable(app, nodes, links)
 }

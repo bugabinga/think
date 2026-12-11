@@ -66,6 +66,7 @@ export function startSession(app: App) {
 		unwarn() // about the canvas being left
 		banner.hidden = !shared
 		app.replace(doc) // asleep: the layout stays exactly as it was left
+		if (shared) app.showAll(innerWidth, innerHeight) // whole, not as the sharer's screen framed it
 		app.awake = false
 		app.history.clear()
 		app.unsaved = app.viewMoved = false // just loaded: nothing of this tab's to save yet

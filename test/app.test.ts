@@ -107,6 +107,18 @@ describe("app", () => {
 		a.link([n, m], m)
 		expect([a.history.depth, a.history.canRedo, a.follow]).toEqual([depth, true, []])
 	})
+	it("what an undo brings back is selected: a delete undone can be deleted again", () => {
+		const a = app()
+		const n = a.addNode(0, 0)
+		const m = a.addNode(300, 0)
+		a.link([n], m)
+		a.select([n, m])
+		a.deleteSelection()
+		a.undo()
+		expect([...a.selNodes].sort()).toEqual([n, m].sort())
+		a.deleteSelection()
+		expect(a.g.nodeCount).toBe(0)
+	})
 	it("a cancelled rename leaves no undo step behind", () => {
 		const a = app()
 		const n = a.addNode(0, 0)

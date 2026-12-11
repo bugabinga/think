@@ -450,6 +450,12 @@ svg {
 	.swatch {
 		height: 44px;
 	}
+	.tool {
+		min-width: 44px;
+	}
+	.swatch {
+		width: 40px;
+	}
 	.corner button,
 	#help-close {
 		width: 44px;
@@ -835,4 +841,10 @@ svg {
 		/* biome-ignore lint/complexity/noImportantStyles: as above */
 		transition-delay: 0s !important;
 	}
+}
+
+/* search fields: Escape clears them; the browser's own clear button does not match the theme */
+input[type="search"]::-webkit-search-cancel-button {
+	-webkit-appearance: none;
+	appearance: none;
 }

@@ -433,7 +433,7 @@ test("every delete and blade cut says so, with Undo", async ({ page }) => {
 	expect((await state(page)).links).toHaveLength(3)
 	await page.keyboard.press("Control+a")
 	await page.keyboard.press("Delete")
-	await expect(page.locator("#toast")).toContainText("Deleted 4 nodes")
+	await expect(page.locator("#toast")).toContainText("Deleted 4 nodes and 3 links")
 	await page.locator("#toast .act").click()
 	expect((await state(page)).nodes).toHaveLength(4)
 	// undone another way, the message goes: its Undo would no longer undo it

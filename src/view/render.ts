@@ -42,7 +42,7 @@ export class Renderer {
 	w = 1
 	h = 1
 	dpr = 1
-	/** Some node is off screen: worth offering to show everything. */
+	/** Some node is off screen, or all of them are a speck far out: worth offering to show everything. */
 	lost = false
 	/** The node being named in place: its title is left to the namer. */
 	naming = -1
@@ -461,6 +461,7 @@ export class Renderer {
 
 		// nodes: resting first, dragged ones on top
 		let seen = 0
+		let [sx0, sy0, sx1, sy1] = [Infinity, Infinity, -Infinity, -Infinity] // what is seen, in the world
 		// far out, a node is a few pixels of flat colour: one path per colour draws all the plain ones
 		const far = z <= 0.3 ? pal.colors.map(() => new Path2D()) : null
 		for (let i = 0; i < g.nodeEnd; i++) {
@@ -476,8 +477,13 @@ export class Renderer {
 					g.hh[i],
 				)
 			else this.node(i, t, false, px, z)
-			if (g.x[i] + r > L + margin && g.x[i] - r < R - margin && g.y[i] > T + margin && g.y[i] < B - margin)
+			if (g.x[i] + r > L + margin && g.x[i] - r < R - margin && g.y[i] > T + margin && g.y[i] < B - margin) {
 				seen++
+				sx0 = Math.min(sx0, g.x[i] - r)
+				sx1 = Math.max(sx1, g.x[i] + r)
+				sy0 = Math.min(sy0, g.y[i])
+				sy1 = Math.max(sy1, g.y[i])
+			}
 		}
 		if (far) {
 			ctx.setTransform(...this.world)
@@ -486,7 +492,9 @@ export class Renderer {
 				ctx.fill(path)
 			})
 		}
-		this.lost = seen < g.nodeCount && !app.dragging // what is dragged is under the pointer
+		// what is dragged is under the pointer; all of it a speck far out is as good as lost
+		const speck = !!far && (sx1 - sx0) * z < W / 3 && (sy1 - sy0) * z < H / 3
+		this.lost = (seen < g.nodeCount || speck) && !app.dragging
 		for (const i of app.selNodes) if (g.flags[i] & F.Pinned) this.node(i, t, true, px, z)
 		if (z <= 0.3) this.farLabels(L, R, T, B)
 		if (app.born.size) animating = true
