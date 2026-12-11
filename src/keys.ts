@@ -11,6 +11,7 @@ export interface KeyHost {
 	place(x: number, y: number): number
 	name(node: number, text?: string): void
 	open(node: number): void
+	find(): void
 }
 
 /** Runs the command for a key on the canvas; false if the key means nothing here. */
@@ -30,6 +31,7 @@ export function keyCommand(app: App, ev: KeyboardEvent, host: KeyHost): boolean 
 		reveal(app, host.w, host.h, one) // rename in place
 		host.name(one)
 	} else if (one >= 0 && ev.key === "Enter") host.open(one)
+	else if ((mod && k === "f") || (k === "/" && !mod)) host.find()
 	else if (mod && k === "z") ev.shiftKey ? app.redo() : app.undo()
 	else if (mod && k === "y") app.redo()
 	else if (mod && k === "a") {

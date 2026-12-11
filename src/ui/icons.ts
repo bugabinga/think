@@ -13,6 +13,7 @@ export const TUNE = line(
 export const SHARE = line(
 	'<path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7"/><path d="M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.7-1.7"/>',
 )
+export const FIND = line('<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>')
 export const FIT = line(
 	'<path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/><circle cx="12" cy="12" r="2.5"/>',
 )

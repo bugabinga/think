@@ -218,8 +218,8 @@ export class App {
 	}
 
 	/** Frames every node in a screen of `w`×`h` px, at most at natural size. */
-	showAll(w: number, h: number) {
-		const [x0, y0, x1, y1] = this.g.bounds()
+	showAll(w: number, h: number, nodes?: Iterable<number>) {
+		const [x0, y0, x1, y1] = this.g.bounds(nodes)
 		if (x0 > x1) return
 		const [px, py] = [60, 96] // clear of the corner buttons and the toolbar
 		this.view.x = (x0 + x1) / 2

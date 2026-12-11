@@ -6,7 +6,8 @@ import { whenIconsLoad } from "./icons"
 import { Input } from "./input"
 import { startSession } from "./session"
 import { $, h, iconButton, svg } from "./ui/dom"
-import { FIT, HELP, REDO, SHARE, TRASH, TUNE, UNDO } from "./ui/icons"
+import { Finder } from "./ui/find"
+import { FIND, FIT, HELP, REDO, SHARE, TRASH, TUNE, UNDO } from "./ui/icons"
 import { Namer } from "./ui/namer"
 import { renderPanel } from "./ui/panel"
 import { Sheet } from "./ui/sheet"
@@ -32,10 +33,16 @@ for (const [id, glyph] of [
 	["redo", REDO],
 	["share", SHARE],
 	["fit", FIT],
+	["find-btn", FIND],
 	["help-btn", HELP],
 	["trash", TRASH],
 ] as const)
 	$(id).append(svg(glyph))
+
+/* finding by name: the matches are selected, and shown */
+const finder = new Finder(app, (nodes) => app.showAll(renderer.w, renderer.h, nodes))
+$("toast").before(finder.el)
+input.onFind = $("find-btn").onclick = () => finder.open()
 
 /* side cards: gestures, and physics tuning in development builds */
 const cards = [$("help")]
@@ -117,6 +124,7 @@ app.listen(() => {
 	hint.classList.toggle("show", app.empty)
 	undoBtn.disabled = !app.history.canUndo
 	redoBtn.disabled = !app.history.canRedo
+	$("find-btn").hidden = app.g.nodeCount < 12 // worth looking for
 })
 
 onThemeChange(() => {

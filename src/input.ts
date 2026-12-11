@@ -304,6 +304,8 @@ export class Input {
 		navigator.vibrate?.(12)
 	}
 
+	/** Opens finding by name. */
+	onFind = () => {}
 	/** Opens a node for editing: a double tap or click on it. */
 	onOpen = (_node: number) => {}
 	/** Names a node in place, starting with `text` if given: just placed, tapped while selected, or typed on. */
@@ -433,7 +435,8 @@ export class Input {
 				best = t
 			}
 			const dg = gap(g, grab, t)
-			if (dg < nd) {
+			// a neighbour pulled along is near, but already linked: nothing to link it to
+			if (dg < nd && g.linkBetween(grab, t) < 0) {
 				nd = dg
 				near = t
 			}
@@ -591,6 +594,7 @@ export class Input {
 			place: (x, y) => input.place(x, y),
 			name: (i, text) => input.onName(i, text),
 			open: (i) => input.onOpen(i),
+			find: () => input.onFind(),
 		}
 	})()
 }

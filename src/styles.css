@@ -733,3 +733,33 @@ svg {
 	outline-offset: 6px;
 	border-radius: 4px;
 }
+/* finding by name: a field above the messages */
+.find {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 6px 4px 14px;
+	border-radius: 18px;
+	pointer-events: auto;
+}
+.find[hidden] {
+	display: none;
+}
+.find input {
+	width: min(240px, 60vw);
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	padding: 6px 0;
+}
+.find input:focus-visible {
+	outline: none;
+}
+.find .count {
+	min-width: 2.5em;
+	color: var(--mute);
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+	padding-right: 8px;
+}
