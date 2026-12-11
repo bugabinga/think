@@ -44,17 +44,17 @@ mise install
 mise run dev
 ```
 
-| Task           | Does                                                         |
-| -------------- | ------------------------------------------------------------ |
-| `dev`          | Vite dev server with hot reload (share links stay inline)    |
-| `lint` / `fmt` | TypeScript + Biome                                           |
-| `test`         | unit tests: graph, physics quality, document format, sharing |
-| `test-server`  | Go vet + tests                                               |
-| `e2e`          | Playwright against the production server, desktop and phone  |
-| `check`        | all of the above                                             |
-| `build`        | `build/think`: one static binary with the app embedded       |
-| `serve`        | run that binary on :8080                                     |
-| `image`        | OCI image `think:latest` (`CONTAINER=podman` to use podman)  |
+| Task           | Does                                                                                    |
+| -------------- | --------------------------------------------------------------------------------------- |
+| `dev`          | Vite dev server with hot reload (share links stay inline)                               |
+| `lint` / `fmt` | TypeScript + Biome                                                                      |
+| `test`         | unit tests: graph, physics quality, document format, sharing                            |
+| `test-server`  | Go vet + tests                                                                          |
+| `e2e`          | Playwright against the production server, desktop and phone, on a test-controlled clock |
+| `check`        | all of the above                                                                        |
+| `build`        | `build/think`: one static binary with the app embedded                                  |
+| `serve`        | run that binary on :8080                                                                |
+| `image`        | OCI image `think:latest` (`CONTAINER=podman` to use podman)                             |
 
 `e2e` needs a Chromium; point `CHROMIUM` at it if Playwright's own is not installed.
 

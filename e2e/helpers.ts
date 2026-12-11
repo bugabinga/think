@@ -6,16 +6,42 @@ declare global {
 	}
 }
 
+const START = Date.parse("2026-01-01T00:00:00Z")
+
+/**
+ * Opens the app on a clock of the test's own: time in the page (timers, frames, the layout, pointer
+ * speed) moves only with `tick`, the same on any machine, and as fast as the page can compute it.
+ */
 export async function open(page: Page) {
 	const errors: string[] = []
 	page.on("pageerror", (e) => errors.push(e.message))
 	page.on("console", (m) => {
 		if (m.type() === "error") errors.push(m.text())
 	})
+	await page.clock.install({ time: START })
+	await page.clock.pauseAt(START + 1000) // from the very first timer on, time is the test's
 	await page.goto("/")
-	await page.waitForFunction(() => window.think?.app.ready) // the saved canvas is in
+	await ready(page)
 	return errors
 }
+
+/** Runs the page's clock until the saved canvas is in: after a load or reload. */
+export async function ready(page: Page) {
+	const isReady = () => page.evaluate(() => !!window.think?.app.ready).catch(() => false) // mid-load
+	await page.evaluate(() => document.fonts.ready) // real I/O: in before the app's own wait for it runs out
+	for (let k = 0; k < 100 && !(await isReady()); k++) await tick(page, 100)
+	expect(await isReady()).toBe(true)
+}
+
+/** Lets `ms` of page time pass, timers and frames firing as they come. */
+export const tick = (page: Page, ms: number) => page.clock.runFor(ms)
+
+/** Polls `read` as page time passes, 100 ms of it a try: for what follows timers and real I/O both. */
+export const poll = <T>(page: Page, read: () => Promise<T>) =>
+	expect.poll(async () => {
+		await tick(page, 100)
+		return read()
+	})
 
 export const state = (page: Page) =>
 	page.evaluate(() => {
@@ -47,18 +73,24 @@ export async function drag(
 	await m.down()
 	for (let k = 1; k <= steps; k++) {
 		await m.move(from.x + ((to.x - from.x) * k) / steps, from.y + ((to.y - from.y) * k) / steps)
-		await page.waitForTimeout(delay)
+		await tick(page, delay) // the pointer's speed: so many px in so many ms, whatever the machine
 	}
 	await m.up()
-	await page.waitForTimeout(150)
+	await tick(page, 150)
 }
 
-/** Waits until the simulation sleeps: fast-forwarded, as the app does under reduced motion. */
+/**
+ * Runs the page's clock until the simulation sleeps (at most a minute of it). Under reduced motion, as
+ * the app does then, it settles out of sight: the same layout, without drawing every frame of the way.
+ */
 export async function settle(page: Page) {
 	const reduced = await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)
 	await page.emulateMedia({ reducedMotion: "reduce" })
-	await page.waitForFunction(() => !window.think.app.awake, undefined, { timeout: 30_000 })
+	for (let k = 0; k < 120 && (await page.evaluate(() => window.think.app.awake)); k++) await tick(page, 500)
 	if (!reduced) await page.emulateMedia({ reducedMotion: null })
+	expect(await page.evaluate(() => window.think.app.awake), "settled within a minute").toBe(false)
+	await page.evaluate(() => document.fonts.ready) // fonts still loading (real I/O) are in, then
+	await tick(page, 16) // drawn at rest
 }
 
 /** Places nodes by clicking empty canvas; returns their ids. */

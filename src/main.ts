@@ -158,10 +158,10 @@ function physics(dt: number) {
 	if (acc >= STEP) acc = 0
 	return n > 0 && app.sim.settled()
 }
-/** Reduced motion: steps out of sight, up to 30 ms a frame, until settled: only the rest is drawn. */
+/** Reduced motion: steps out of sight, up to 30 ms (or 5 s of layout) a frame, until settled. */
 function physicsUnseen() {
 	acc = 0
-	for (const end = performance.now() + 30; performance.now() < end; ) {
+	for (let n = 0, end = performance.now() + 30; n < 600 && performance.now() < end; n++) {
 		app.sim.step(STEP)
 		if (app.sim.settled()) return true
 	}

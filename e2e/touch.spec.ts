@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { open, state } from "./helpers"
+import { open, state, tick } from "./helpers"
 
 test("touch: tap places, long-press selects, two fingers pinch-zoom", async ({ page }) => {
 	const errors = await open(page)
@@ -10,7 +10,7 @@ test("touch: tap places, long-press selects, two fingers pinch-zoom", async ({ p
 	const touch = (type: "touchStart" | "touchMove" | "touchEnd", points: [number, number][]) =>
 		cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) })
 	await touch("touchStart", [[200, 300]])
-	await page.waitForTimeout(600)
+	await tick(page, 600)
 	await touch("touchEnd", [])
 	expect((await state(page)).sel).toHaveLength(1)
 	const z0 = (await state(page)).view.z
@@ -48,16 +48,16 @@ test("touch: a tap on the selected node names it in place", async ({ page }) => 
 	const errors = await open(page)
 	await page.touchscreen.tap(200, 300)
 	await expect(page.locator(".namer")).toBeHidden() // no keyboard at every placement
-	await page.waitForTimeout(450) // not a double tap
+	await tick(page, 450) // not a double tap
 	await page.touchscreen.tap(200, 300)
 	await expect(page.locator(".namer")).toBeFocused()
 	await page.keyboard.insertText("Idea")
 	await page.touchscreen.tap(200, 600)
 	expect(await page.evaluate(() => window.think.app.g.title[0])).toBe("Idea")
 	// renamed, a finger adds to the name: no arrows to keep it with
-	await page.waitForTimeout(450)
+	await tick(page, 450)
 	await page.touchscreen.tap(200, 300)
-	await page.waitForTimeout(450)
+	await tick(page, 450)
 	await page.touchscreen.tap(200, 300)
 	await expect(page.locator(".namer")).toBeFocused()
 	await page.keyboard.insertText("s")
@@ -98,11 +98,11 @@ test("a double tap low on the screen opens the sheet showing the notes, with no 
 		const app = window.think.app
 		app.setNote(app.g.nodeEnd - 1, "# Plan\n\nsome *notes*")
 	})
-	await page.waitForTimeout(450)
+	await tick(page, 450)
 	await page.touchscreen.tap(190, h * 0.7)
 	await page.touchscreen.tap(190, h * 0.7) // the second tap ends where the sheet now is
 	await expect(page.locator("#sheet")).toBeVisible()
-	await page.waitForTimeout(300)
+	await tick(page, 300)
 	await expect(page.locator("#sheet textarea")).toHaveCount(0)
 	await expect(page.locator("#sheet .md h1")).toHaveText("Plan")
 	await expect(page.locator("#sheet .title")).not.toBeFocused()
@@ -123,7 +123,7 @@ test("a double tap low on the screen opens the sheet showing the notes, with no 
 test("the sheet, grown with its notes, keeps its node in sight", async ({ page }) => {
 	await open(page)
 	await page.touchscreen.tap(200, 300)
-	await page.waitForTimeout(450)
+	await tick(page, 450)
 	await page.touchscreen.tap(200, 300)
 	await page.touchscreen.tap(200, 300)
 	await expect(page.locator("#sheet")).toBeVisible()
@@ -144,11 +144,11 @@ test("the sheet, grown with its notes, keeps its node in sight", async ({ page }
 test("the sheet, grown, leaves a view you moved where you put it", async ({ page }) => {
 	await open(page)
 	await page.touchscreen.tap(200, 300)
-	await page.waitForTimeout(450)
+	await tick(page, 450)
 	await page.touchscreen.tap(200, 300)
 	await page.touchscreen.tap(200, 300)
 	await expect(page.locator("#sheet")).toBeVisible()
-	await page.waitForTimeout(300)
+	await tick(page, 300)
 	const y = await page.evaluate(() => {
 		const { app } = window.think
 		app.view.y += 400 // a pan of yours, away from the node
@@ -157,6 +157,6 @@ test("the sheet, grown, leaves a view you moved where you put it", async ({ page
 	})
 	await page.locator("#sheet .md").click()
 	await page.keyboard.insertText(Array.from({ length: 30 }, (_, k) => `Line ${k}`).join("\n\n"))
-	await page.waitForTimeout(500)
+	await tick(page, 500)
 	expect(await page.evaluate(() => window.think.app.view.y)).toBe(y)
 })

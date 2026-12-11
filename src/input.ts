@@ -45,7 +45,7 @@ export class Input {
 	private bladeAt = { x: 0, y: 0 }
 	/** Links the blade cut, this gesture. */
 	private cuts = 0
-	private wheelAt = 0
+	private wheelAt = Number.NEGATIVE_INFINITY
 	private wheelZooms = false
 	trashShown = false
 	private binnable = false

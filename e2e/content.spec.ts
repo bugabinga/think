@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { at, link, open, place, state } from "./helpers"
+import { at, link, open, place, poll, ready, settle, state, tick } from "./helpers"
 
 let errors: string[]
 test.beforeEach(async ({ page }) => {
@@ -75,7 +75,7 @@ test("the sheet edits title, icon and notes; titles widen the node", async ({ pa
 	expect(await md.locator("script").count()).toBe(0)
 	expect(await md.locator("[onerror]").count()).toBe(0)
 	expect(await md.locator('a[href^="javascript"]').count()).toBe(0)
-	await page.waitForTimeout(200)
+	await tick(page, 200)
 	expect(await page.evaluate(() => (window as unknown as { pwned?: number }).pwned)).toBeUndefined()
 
 	await page.keyboard.press("Escape")
@@ -102,20 +102,23 @@ test("a share link opens the canvas without touching your own, until you keep it
 	await page.mouse.click(1000, 650)
 	expect((await state(page)).nodes).toHaveLength(3)
 	await page.goto(url)
+	await ready(page)
 	await expect(page.locator("#banner")).toBeVisible()
 	expect((await state(page)).nodes).toHaveLength(2)
 	await page.getByRole("button", { name: "Back to mine" }).click()
-	await expect.poll(async () => (await state(page)).nodes.length).toBe(3)
+	await poll(page, async () => (await state(page)).nodes.length).toBe(3)
 	expect(page.url()).not.toContain("#")
 	await expect(page.locator("#banner")).toBeHidden()
 	// browser back to the link and forward out again: the own canvas returns either way
 	await page.goto(url)
+	await ready(page)
 	await expect(page.locator("#banner")).toBeVisible()
 	await page.goBack()
-	await expect.poll(async () => (await state(page)).nodes.length).toBe(3)
+	await poll(page, async () => (await state(page)).nodes.length).toBe(3)
 	await expect(page.locator("#banner")).toBeHidden()
 	// keep it: it replaces the own canvas and survives a reload
 	await page.goto(url)
+	await ready(page)
 	await page.locator("#keep").click()
 	await expect(page.locator("#toast")).toContainText("replaces your own")
 	await page.keyboard.press("Escape") // yours had nodes: asked first, and Esc is no
@@ -128,10 +131,11 @@ test("a share link opens the canvas without touching your own, until you keep it
 	await page.mouse.click(1000, 100)
 	await page.keyboard.press("Escape")
 	await page.mouse.click(1000, 100)
-	await expect.poll(async () => (await state(page)).nodes.length).toBe(3)
-	await page.waitForTimeout(600) // debounced save
+	await poll(page, async () => (await state(page)).nodes.length).toBe(3)
+	await tick(page, 600) // debounced save
 	await page.reload()
-	await expect.poll(async () => (await state(page)).nodes.length).toBe(3)
+	await ready(page)
+	await poll(page, async () => (await state(page)).nodes.length).toBe(3)
 })
 
 test("a stored canvas that cannot be read is set aside, never overwritten", async ({ page }) => {
@@ -157,6 +161,7 @@ test("a stored canvas that cannot be read is set aside, never overwritten", asyn
 			}),
 	)
 	await page.reload()
+	await ready(page)
 	await expect(page.locator("#toast")).toContainText("set aside")
 	const kept = await page.evaluate(
 		() =>
@@ -190,17 +195,21 @@ test("large canvases are shared through the server", async ({ page, context }) =
 	expect(url).toMatch(/#s=[\w-]{16}$/)
 	await page.goto("about:blank")
 	await page.goto(url)
+	await ready(page)
 	await expect(page.locator("#banner")).toBeVisible()
 	expect((await state(page)).nodes).toHaveLength(400)
 	await page.goto("/#s=AAAAAAAAAAAAAAAA")
+	await ready(page)
 	await expect(page.locator("#toast")).toContainText("broken")
 	// a server that fails just now keeps the link, to try again
 	await page.route("**/api/shares/*", (r) => r.fulfill({ status: 503 }))
 	await page.goto(url)
+	await ready(page)
 	await expect(page.locator("#toast")).toContainText("just now")
 	expect(page.url()).toBe(url)
 	await page.unroute("**/api/shares/*")
 	await page.reload()
+	await ready(page)
 	await expect(page.locator("#banner")).toBeVisible()
 	// the browser logs the expected 404 of the missing snapshot, and the 503
 	errors = errors.filter((e) => !e.includes("404") && !e.includes("503"))
@@ -326,15 +335,13 @@ test("a long name typed at the screen's edge brings the view along", async ({ pa
 	await page.mouse.click(590, 400)
 	await page.keyboard.type("A rather long name for a node at the very edge of a narrow window")
 	await page.keyboard.press("Enter")
-	await expect
-		.poll(() =>
-			page.evaluate(() => {
-				const { app, renderer } = window.think
-				const [, , x1] = app.g.bounds([app.g.nodeEnd - 1])
-				return (x1 - app.view.x) * app.view.z + renderer.w / 2
-			}),
-		)
-		.toBeLessThanOrEqual(600)
+	await poll(page, () =>
+		page.evaluate(() => {
+			const { app, renderer } = window.think
+			const [, , x1] = app.g.bounds([app.g.nodeEnd - 1])
+			return (x1 - app.view.x) * app.view.z + renderer.w / 2
+		}),
+	).toBeLessThanOrEqual(600)
 })
 
 test("messages keep clear of the open sheet on a wide, short screen", async ({ page }) => {
@@ -379,7 +386,7 @@ test("with reduced motion nothing pops or flows; Space opens the notes like Ente
 	await page.mouse.click(600, 400)
 	await page.keyboard.type("Calm")
 	await page.keyboard.press("Enter")
-	await page.waitForTimeout(100) // a frame drawn
+	await tick(page, 100) // a frame drawn
 	expect(await page.evaluate(() => [window.think.app.born.size, window.think.app.fx.length])).toEqual([0, 0])
 	await expect(page.locator("#hint")).toBeHidden()
 	await page.keyboard.press("Enter") // the sheet
@@ -396,7 +403,7 @@ test("with reduced motion the layout settles out of sight: a node is drawn where
 		[300, 400],
 		[1000, 400],
 	])
-	await page.waitForFunction(() => !window.think.app.awake)
+	await settle(page)
 	await page.evaluate((a) => {
 		const { app, renderer } = window.think
 		const draw = renderer.draw.bind(renderer)
@@ -410,8 +417,8 @@ test("with reduced motion the layout settles out of sight: a node is drawn where
 	const from = await page.evaluate((a) => Math.round(window.think.app.g.x[a]), a)
 	await page.keyboard.press("Control+a")
 	await page.keyboard.press("l")
-	await page.waitForFunction(() => !window.think.app.awake)
-	await page.waitForTimeout(100)
+	await settle(page)
+	await tick(page, 100)
 	const seen = await page.evaluate(() => [...(window as unknown as { seen: Set<number> }).seen])
 	const to = await page.evaluate((a) => Math.round(window.think.app.g.x[a]), a)
 	expect(Math.abs(to - from)).toBeGreaterThan(100) // it did move
@@ -477,7 +484,7 @@ test("with reduced motion the view still follows a name growing off screen", asy
 	const w = page.viewportSize()?.width ?? 0
 	await page.mouse.click(w - 100, 400)
 	await page.keyboard.insertText("A name long enough to run well past the right edge of the screen")
-	await page.waitForFunction(() => !window.think.app.awake)
+	await settle(page)
 	const right = await page.evaluate(() => {
 		const { app, renderer: r } = window.think
 		const i = [...app.selNodes][0]
@@ -509,7 +516,7 @@ test("names with figures are drawn whole in the pill sized for them", async ({ p
 		await page.keyboard.type(t)
 		await page.keyboard.press("Enter")
 	}
-	await page.waitForFunction(() => !window.think.app.awake)
+	await settle(page)
 	const drawn = await page.evaluate(() => {
 		const { app, renderer } = window.think
 		const labels = (renderer as unknown as { labels: { text: string }[] }).labels
@@ -530,41 +537,44 @@ test("a store that stalls never costs the saved canvas", async ({ page, context 
 	await expect(page.locator("#toast")).toContainText("Link copied")
 	const url = await page.evaluate(() => navigator.clipboard.readText())
 	await place(page, [[1000, 600]])
-	await page.waitForTimeout(600) // debounced save: 3 nodes kept
+	await tick(page, 600) // debounced save: 3 nodes kept
 	await page.goto(url)
+	await ready(page)
 	await expect(page.locator("#banner")).toBeVisible()
 	// from here on, the store does not answer
 	await page.evaluate(() => {
 		IDBObjectStore.prototype.get = () => ({}) as IDBRequest
 	})
 	await page.getByRole("button", { name: "Back to mine" }).click()
+	await tick(page, 3000) // as long as the app waits for a store
 	// said, and still on the shared canvas, under its link: nothing pretends to be yours
-	await expect(page.locator("#toast")).toContainText("not answering", { timeout: 5000 })
+	await expect(page.locator("#toast")).toContainText("not answering")
 	await expect(page.locator("#banner")).toBeVisible()
 	expect(page.url()).toBe(url)
 	await page.getByRole("button", { name: "Keep" }).click() // nor kept over it
-	await page.waitForTimeout(3500)
+	await tick(page, 3000)
 	await page.mouse.click(600, 650) // whatever happens here
-	await page.waitForTimeout(600)
+	await tick(page, 600)
 	await page.goto("/")
 	await page.reload()
-	await expect.poll(async () => (await state(page)).nodes.length).toBe(3)
+	await ready(page)
+	await poll(page, async () => (await state(page)).nodes.length).toBe(3)
 })
 
 test("a store that does not answer at the start is not waited for, nor written to", async ({ page }) => {
 	await place(page, [[400, 300]])
-	await page.waitForTimeout(600)
+	await tick(page, 600)
 	await page.addInitScript(() => {
 		IDBObjectStore.prototype.get = () => ({}) as IDBRequest
 	})
 	await page.reload()
-	await page.waitForFunction(() => window.think?.app.ready, undefined, { timeout: 6000 })
+	await ready(page)
 	await expect(page.locator("#toast")).toContainText("not answering")
 	await place(page, [
 		[600, 400],
 		[800, 400],
 	])
-	await page.waitForTimeout(600)
+	await tick(page, 600)
 	const kept = await page.evaluate(
 		() =>
 			new Promise((done) => {
@@ -587,13 +597,15 @@ test("a save that failed is tried again when the page is left", async ({ page })
 		}
 	})
 	await place(page, [[400, 300]])
+	await tick(page, 400) // the debounced save
 	await expect(page.locator("#toast")).toContainText("not keeping")
-	await page.waitForTimeout(2000) // every save meanwhile fails too
+	await tick(page, 2000) // every save meanwhile fails too
 	await page.evaluate(() => {
 		IDBObjectStore.prototype.put = (window as unknown as { put: typeof IDBObjectStore.prototype.put }).put
 		dispatchEvent(new Event("pagehide")) // the store is back: leaving saves
 	})
-	await page.waitForTimeout(300)
+	await tick(page, 300)
 	await page.reload()
-	await expect.poll(async () => (await state(page)).nodes.length).toBe(1)
+	await ready(page)
+	await poll(page, async () => (await state(page)).nodes.length).toBe(1)
 })
