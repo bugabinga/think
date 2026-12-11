@@ -130,6 +130,16 @@ describe("app", () => {
 		a.undo()
 		expect(a.selNodes.size).toBe(0)
 	})
+	it("a glance at a canvas too big to read opens on its busiest node, legible", () => {
+		const a = app()
+		const hub = a.addNode(3000, 0)
+		for (let k = 0; k < 3; k++) a.link([a.addNode(3000 + k * 150, 300)], hub)
+		a.addNode(-3000, 0)
+		a.glance(400, 800, 0.6)
+		expect([a.view.x, a.view.y, a.view.z]).toEqual([3000, 0, 0.6])
+		a.glance(400, 800, 0) // or the whole, when that is legible enough
+		expect(a.view.z).toBeLessThan(0.6)
+	})
 	it("a cancelled rename leaves no undo step behind", () => {
 		const a = app()
 		const n = a.addNode(0, 0)

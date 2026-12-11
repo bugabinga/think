@@ -240,6 +240,17 @@ export class App {
 		this.moved()
 	}
 
+	/** As showAll, but legible: what does not fit at `z` opens on its busiest node, the rest a pan away. */
+	glance(w: number, h: number, z: number) {
+		this.showAll(w, h)
+		if (this.view.z >= z) return
+		const { g } = this
+		let hub = -1
+		for (let i = 0; i < g.nodeEnd; i++) if (g.alive(i) && (hub < 0 || g.degree[i] > g.degree[hub])) hub = i
+		Object.assign(this.view, { x: g.x[hub], y: g.y[hub], z })
+		this.moved()
+	}
+
 	/** Sizes every node to its content, e.g. once a font has loaded; returns those whose size changed. */
 	refit() {
 		const changed: number[] = []

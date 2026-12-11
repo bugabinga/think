@@ -2,7 +2,7 @@ import { type App, now } from "../app"
 import { LIMITS } from "../core/doc"
 import { DOUBLE_TAP } from "../input"
 import type { Renderer } from "../view/render"
-import { h } from "./dom"
+import { coarse, h } from "./dom"
 
 /**
  * Keys that mean nothing in the empty name of a node never named: they end naming and act on the canvas
@@ -88,7 +88,9 @@ export class Namer {
 		this.el.hidden = false
 		this.place()
 		this.el.focus()
-		if (text === undefined) this.el.select() // a rename: typing replaces the name, arrows keep it
+		// a rename: typing replaces the name, arrows keep it; a finger, with no arrows, adds to it
+		if (text === undefined && !coarse()) this.el.select()
+		else this.el.setSelectionRange(this.el.value.length, this.el.value.length)
 	}
 
 	/** A name growing past the screen's edge brings the view along: the node, not its whole group. */

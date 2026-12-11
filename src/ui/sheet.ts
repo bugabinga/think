@@ -2,7 +2,7 @@ import type { App } from "../app"
 import { LIMITS } from "../core/doc"
 import { drawIcon, type IconSource, SOURCES } from "../icons"
 import { DOUBLE_TAP } from "../input"
-import { h, svg } from "./dom"
+import { coarse, h, svg } from "./dom"
 import { CLOSE, SMILE } from "./icons"
 import { markdown } from "./markdown"
 
@@ -18,12 +18,14 @@ function iconCanvas(ref: string, color: string, size = 22) {
 }
 
 const ink = () => getComputedStyle(document.body).color
-const coarse = () => matchMedia("(pointer: coarse)").matches
 
 /**
  * The node sheet: title, icon and markdown notes of the selected node. All node content is edited here,
  * except for naming in place. Stays open while one node after another is selected; closes when none is.
  */
+/** Where the sheet is a bottom sheet (as styles.css lays it out). */
+const bottom = matchMedia("(max-width: 640px)")
+
 export class Sheet {
 	open = false
 	private node = -1
@@ -41,8 +43,9 @@ export class Sheet {
 		private el: HTMLElement,
 		private app: App,
 	) {
-		el.addEventListener("pointerdown", () => {
+		el.addEventListener("pointerdown", (e) => {
 			this.pressed = true
+			if (e.pointerType === "touch" && (e.target as Element).closest("header") && bottom.matches) this.pull(e)
 		})
 		el.addEventListener("keydown", (e) => {
 			if (e.key !== "Escape") return
@@ -56,6 +59,25 @@ export class Sheet {
 				this.el.querySelector<HTMLElement>(".icon-btn")?.focus()
 			} else this.close()
 		})
+	}
+
+	/** A bottom sheet pulled down by its header goes away. */
+	private pull(down: PointerEvent) {
+		const { style } = this.el
+		const dy = (e: PointerEvent) => Math.max(0, e.clientY - down.clientY)
+		const move = (e: PointerEvent) => {
+			style.transform = dy(e) > 8 ? `translateY(${dy(e)}px)` : ""
+		}
+		const up = (e: PointerEvent) => {
+			removeEventListener("pointermove", move)
+			removeEventListener("pointerup", up)
+			removeEventListener("pointercancel", up)
+			style.transform = ""
+			if (e.type === "pointerup" && dy(e) > 80) this.close()
+		}
+		addEventListener("pointermove", move)
+		addEventListener("pointerup", up)
+		addEventListener("pointercancel", up)
 	}
 
 	toggle() {
@@ -147,7 +169,7 @@ export class Sheet {
 		})
 		iconBtn.append(g.icon[i] ? iconCanvas(g.icon[i], ink()) : svg(SMILE))
 		const close = h("button", {
-			class: "icon-btn",
+			class: "icon-btn close",
 			title: "Close (Esc)",
 			"aria-label": "Close",
 			onclick: () => this.close(),
@@ -160,9 +182,10 @@ export class Sheet {
 			if (e.target === body && !this.editing) body.querySelector<HTMLElement>(".md")?.click()
 		})
 		this.el.replaceChildren(
-			h("header", {}, iconBtn, title, close),
+			h("header", {}, iconBtn, title),
 			...(this.picking ? [this.picker()] : []),
 			body,
+			close, // drawn in the header's corner, reached after the notes
 		)
 		if (had && !this.picking) iconBtn.focus() // an icon picked, or the picker closed: back where it opened
 		this.note(body)

@@ -36,3 +36,6 @@ export function iconButton(glyph: string, label: string, onclick: () => void, at
 	b.append(svg(glyph))
 	return b
 }
+
+/** A finger rather than a mouse: bigger targets, and no keyboard raised unasked. */
+export const coarse = () => matchMedia("(pointer: coarse)").matches

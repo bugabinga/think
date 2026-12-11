@@ -54,6 +54,15 @@ test("touch: a tap on the selected node names it in place", async ({ page }) => 
 	await page.keyboard.insertText("Idea")
 	await page.touchscreen.tap(200, 600)
 	expect(await page.evaluate(() => window.think.app.g.title[0])).toBe("Idea")
+	// renamed, a finger adds to the name: no arrows to keep it with
+	await page.waitForTimeout(450)
+	await page.touchscreen.tap(200, 300)
+	await page.waitForTimeout(450)
+	await page.touchscreen.tap(200, 300)
+	await expect(page.locator(".namer")).toBeFocused()
+	await page.keyboard.insertText("s")
+	await page.touchscreen.tap(200, 600)
+	expect(await page.evaluate(() => window.think.app.g.title[0])).toBe("Ideas")
 	expect(errors).toEqual([])
 })
 
@@ -98,5 +107,15 @@ test("a double tap low on the screen opens the sheet showing the notes, with no 
 	await expect(page.locator("#sheet .md h1")).toHaveText("Plan")
 	await expect(page.locator("#sheet .title")).not.toBeFocused()
 	await expect(page.locator("#panel")).toBeHidden() // under the sheet: not glowing through it
+	// pulled down by its header, it goes away
+	const head = await page.locator("#sheet header").boundingBox()
+	if (!head) throw new Error("no header")
+	const cdp = await page.context().newCDPSession(page)
+	const touch = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
+		cdp.send("Input.dispatchTouchEvent", { type, touchPoints: y === undefined ? [] : [{ x: 200, y }] })
+	await touch("touchStart", head.y + 20)
+	for (let k = 1; k <= 8; k++) await touch("touchMove", head.y + 20 + k * 20)
+	await touch("touchEnd")
+	await expect(page.locator("#sheet")).toBeHidden()
 	expect(errors).toEqual([])
 })

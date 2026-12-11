@@ -38,7 +38,7 @@ const COOL_TIME = 6
 const COOL_DAMPING = 12
 /** At rest: no node got SETTLE_DRIFT px (Manhattan) further in SETTLE_TIME s. */
 const SETTLE_TIME = 0.5
-const SETTLE_DRIFT = 4
+const SETTLE_DRIFT = 8
 /** After this long without interaction the layout counts as settled, even if crowded nodes still creep. */
 const EXHAUST = 20
 /**
