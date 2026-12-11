@@ -363,28 +363,13 @@ export class App {
 		this.emit()
 	}
 
-	setTitle(i: number, title: string) {
+	/** Names node `i`; a `draft` (a name still being typed) records no undo step. */
+	setTitle(i: number, title: string, draft = false) {
 		const t = clip(title.trim(), LIMITS.title).trimEnd() // spaces around a name are typos; the field keeps them while typing
 		if (this.g.title[i] === t) return
-		this.commit(`title:${i}`)
+		if (!draft) this.commit(`title:${i}`)
 		this.g.title[i] = t
 		this.fit(i)
-		this.wake([i])
-		this.emit()
-	}
-
-	/** Where a title edit of node `i` begins: for `cancelTitle`. */
-	markTitle(i: number) {
-		return { title: this.g.title[i], pushes: this.history.pushes }
-	}
-
-	/** Takes a title edit back to its `mark`, with the undo step it recorded, if any: as if never typed. */
-	cancelTitle(i: number, mark: { title: string; pushes: number }) {
-		if (this.history.pushes > mark.pushes) return this.revert() // the step it recorded holds the title
-		if (!this.g.alive(i) || this.g.title[i] === mark.title) return
-		this.g.title[i] = mark.title // the edit went into an earlier step (naming a node just placed)
-		this.fit(i)
-		this.seal()
 		this.wake([i])
 		this.emit()
 	}

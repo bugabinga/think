@@ -140,27 +140,18 @@ describe("app", () => {
 		a.glance(400, 800, 0) // or the whole, when that is legible enough
 		expect(a.view.z).toBeLessThan(0.6)
 	})
-	it("a cancelled rename leaves no undo step behind", () => {
+	it("a name typed as a draft records nothing; done, one step", () => {
 		const a = app()
 		const n = a.addNode(0, 0)
 		a.setTitle(n, "Idea")
 		a.seal()
-		const mark = a.markTitle(n)
-		a.setTitle(n, "Idea!")
-		a.cancelTitle(n, mark)
-		expect([a.g.title[n], a.history.canRedo]).toEqual(["Idea", false])
-	})
-	it("a rename typed back to where it began, then cancelled, leaves no step either", () => {
-		const a = app()
-		const n = a.addNode(0, 0)
-		a.setTitle(n, "Kept")
-		a.seal()
 		const depth = a.history.depth
-		const mark = a.markTitle(n)
-		a.setTitle(n, "Keptx")
-		a.setTitle(n, "Kept")
-		a.cancelTitle(n, mark)
-		expect([a.g.title[n], a.history.depth]).toEqual(["Kept", depth])
+		a.setTitle(n, "Idea!", true)
+		expect(a.history.depth).toBe(depth)
+		a.setTitle(n, "Idea", true) // as the namer ends it: back, then the name, recorded
+		a.setTitle(n, "Idea!")
+		a.undo()
+		expect([a.g.title[n], a.history.depth]).toEqual(["Idea", depth])
 	})
 	it("choosing what is chosen already records nothing", () => {
 		const a = app()

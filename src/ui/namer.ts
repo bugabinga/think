@@ -22,8 +22,8 @@ const history = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && /^[zy]$/i.test
  */
 export class Namer {
 	private node = -1
-	/** Where naming began, for Escape to go back to. */
-	private mark = { title: "", pushes: 0 }
+	/** The name before, for Escape to go back to; it is typed as a draft, recorded for undo once done. */
+	private was = ""
 	private cancelled = false
 	/** Naming ended by moving on (Escape, an arrow): a node just placed and still unnamed goes too. */
 	private dropBlank = false
@@ -46,7 +46,7 @@ export class Namer {
 	) {
 		document.body.append(this.el)
 		this.el.addEventListener("input", () => {
-			app.setTitle(this.node, this.el.value)
+			app.setTitle(this.node, this.el.value, true)
 			this.follow()
 		})
 		this.el.addEventListener("keydown", (e) => {
@@ -58,7 +58,7 @@ export class Namer {
 				this.el.blur()
 			} else if (history(e))
 				this.el.blur() // on to the canvas's handler
-			else if (!this.el.value && !this.mark.title) {
+			else if (!this.el.value && !this.was) {
 				if (e.key === " ")
 					e.preventDefault() // a name never starts with a space
 				else if (passes(e)) {
@@ -79,10 +79,10 @@ export class Namer {
 
 	/** Starts naming node `i`, optionally replacing its title with the first typed `text`. */
 	open(i: number, text?: string) {
-		this.mark = this.app.markTitle(i)
+		this.was = this.app.g.title[i]
 		this.opened = now()
 		this.cancelled = this.dropBlank = false
-		if (text !== undefined) this.app.setTitle(i, text)
+		if (text !== undefined) this.app.setTitle(i, text, true)
 		this.node = this.r.naming = i
 		this.el.value = this.app.g.title[i]
 		this.el.hidden = false
@@ -103,10 +103,14 @@ export class Namer {
 		const i = this.node
 		if (i < 0) return
 		const app = this.app
-		if (this.cancelled) app.cancelTitle(i, this.mark)
-		// the placement is still the last undo step: take it back, as if the click never happened
-		if (this.dropBlank && app.fresh === i && !app.g.title[i] && app.history.pushes === this.mark.pushes)
-			app.revert()
+		if (app.g.alive(i)) {
+			const name = app.g.title[i]
+			app.setTitle(i, this.was, true)
+			// recorded as one step: with the placement, if it is a node just placed
+			if (!this.cancelled) app.setTitle(i, name)
+			// unnamed, the placement is still the last undo step: take it back, as if the click never happened
+			if (this.dropBlank && app.fresh === i && !app.g.title[i]) app.revert()
+		}
 		app.seal()
 		this.node = this.r.naming = -1
 		this.el.hidden = true
