@@ -196,4 +196,10 @@ function frame(t: number) {
 
 const session = startSession(app)
 requestAnimationFrame(frame)
-document.fonts.ready.then(() => session.start())
+// nothing done before the saved canvas is in would last: it replaces the canvas
+document.body.inert = true
+document.fonts.ready
+	.then(() => session.start())
+	.finally(() => {
+		document.body.inert = false
+	})

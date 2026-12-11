@@ -13,7 +13,7 @@ export async function open(page: Page) {
 		if (m.type() === "error") errors.push(m.text())
 	})
 	await page.goto("/")
-	await page.waitForFunction(() => !!window.think)
+	await page.waitForFunction(() => !!window.think && !document.body.inert) // the saved canvas is in
 	return errors
 }
 
