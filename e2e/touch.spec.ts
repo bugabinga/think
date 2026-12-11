@@ -119,3 +119,24 @@ test("a double tap low on the screen opens the sheet showing the notes, with no 
 	await expect(page.locator("#sheet")).toBeHidden()
 	expect(errors).toEqual([])
 })
+
+test("the sheet, grown with its notes, keeps its node in sight", async ({ page }) => {
+	await open(page)
+	await page.touchscreen.tap(200, 300)
+	await page.waitForTimeout(450)
+	await page.touchscreen.tap(200, 300)
+	await page.touchscreen.tap(200, 300)
+	await expect(page.locator("#sheet")).toBeVisible()
+	await page.locator("#sheet .md").click()
+	await page.keyboard.insertText(Array.from({ length: 30 }, (_, k) => `Line ${k}`).join("\n\n"))
+	await expect
+		.poll(() =>
+			page.evaluate(() => {
+				const { app, renderer: r } = window.think
+				const i = [...app.selNodes][0]
+				const bottom = (app.g.y[i] + app.g.hh[i] - app.view.y) * app.view.z + r.h / 2
+				return bottom < (document.querySelector("#sheet") as HTMLElement).getBoundingClientRect().top
+			}),
+		)
+		.toBe(true)
+})

@@ -44,6 +44,10 @@ export class Sheet {
 			this.pressed = true
 			if (e.pointerType === "touch" && (e.target as Element).closest("header") && phone()) this.pull(e)
 		})
+		// grown with its notes, it keeps its node in sight still
+		new ResizeObserver(
+			() => this.open && this.node >= 0 && this.onShow(this.node, el.getBoundingClientRect()),
+		).observe(el)
 		el.addEventListener("keydown", (e) => {
 			if (e.key !== "Escape") return
 			e.stopPropagation() // one layer at a time: the notes editor, the icon picker, then the sheet
