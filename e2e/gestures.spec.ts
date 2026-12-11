@@ -535,6 +535,17 @@ test("find selects the matches in names and notes and shows them; Escape goes ba
 		[...window.think.app.selNodes].map((i) => window.think.app.g.title[i]),
 	)
 	expect(titles.sort()).toEqual(["Budget", "Budget review", "Plan"])
+	// the arrows step through them, one at a time
+	const one = () =>
+		page.evaluate(() => [...window.think.app.selNodes].map((i) => window.think.app.g.title[i]))
+	await page.keyboard.press("ArrowDown")
+	await expect(page.locator(".find .count")).toHaveText("1/3")
+	const first = await one()
+	await page.keyboard.press("ArrowDown")
+	await page.keyboard.press("ArrowUp")
+	await expect(page.locator(".find .count")).toHaveText("1/3")
+	expect(await one()).toEqual(first)
+	expect(first).toHaveLength(1)
 	await page.keyboard.press("Escape")
 	await expect(page.locator(".find")).toBeHidden()
 	expect((await state(page)).sel).toEqual(before)

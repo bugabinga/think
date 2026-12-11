@@ -2,13 +2,16 @@ import type { App } from "../app"
 import { h } from "./dom"
 
 /**
- * Finds nodes by name or note: what matches is selected as you type, and brought into view. Enter keeps that
- * selection, Escape goes back to the one before, view included.
+ * Finds nodes by name or note: what matches is selected as you type, and brought into view; the arrows step
+ * through the matches one by one. Enter keeps that selection, Escape goes back to the one before, view included.
  */
 export class Finder {
 	private before = { sel: [] as number[], view: { x: 0, y: 0, z: 1 } }
 	/** The query matches nothing: Enter has nothing to keep. */
 	private none = false
+	private found: number[] = []
+	/** The match stepped to with the arrows; -1: all of them. */
+	private at = -1
 	private readonly input = h("input", {
 		type: "search",
 		placeholder: "Find",
@@ -25,6 +28,10 @@ export class Finder {
 	) {
 		this.input.addEventListener("input", () => this.search())
 		this.input.addEventListener("keydown", (e) => {
+			if ((e.key === "ArrowDown" || e.key === "ArrowUp") && this.found.length) {
+				e.preventDefault()
+				return this.step(e.key === "ArrowDown" ? 1 : -1)
+			}
 			if (e.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return
 			e.preventDefault()
 			e.stopPropagation() // ends finding, and nothing else
@@ -59,10 +66,22 @@ export class Finder {
 				)
 					found.push(i)
 		this.none = !!q && !found.length
+		this.found = found
+		this.at = -1
 		this.count.textContent = !q ? "" : this.none ? "none" : `${found.length}`
 		if (!found.length) return this.back(true) // nothing found: back to what was selected, and where
 		app.select(found)
 		this.fit(found)
+	}
+
+	/** On to the next match (`dir` 1) or the one before (-1), alone. */
+	private step(dir: number) {
+		const n = this.found.length
+		this.at = this.at < 0 ? (dir > 0 ? 0 : n - 1) : (this.at + dir + n) % n
+		const i = this.found[this.at]
+		this.count.textContent = `${this.at + 1}/${n}`
+		this.app.select([i])
+		this.fit([i])
 	}
 
 	/** The selection from before finding, of what still exists; and the view, if `view`. */
