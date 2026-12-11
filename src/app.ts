@@ -117,8 +117,8 @@ export class App {
 		const nodes = this.follow.filter((i) => g.alive(i))
 		if (!nodes.length) return
 		const [x0, y0, x1, y1] = g.bounds(nodes)
-		const mx = (w / 2 - 40) / v.z // half the screen, less room for the corner buttons and toolbar
-		const my = (h / 2 - 64) / v.z
+		const mx = (w / 2 - SAFE[0]) / v.z
+		const my = (h / 2 - SAFE[1]) / v.z
 		if (x1 - x0 > 2 * mx || y1 - y0 > 2 * my) return // too big to keep whole: leave the view be
 		const dx = x0 < v.x - mx ? x0 - v.x + mx : x1 > v.x + mx ? x1 - v.x - mx : 0
 		const dy = y0 < v.y - my ? y0 - v.y + my : y1 > v.y + my ? y1 - v.y - my : 0
@@ -233,7 +233,7 @@ export class App {
 	showAll(w: number, h: number, nodes?: Iterable<number>) {
 		const [x0, y0, x1, y1] = this.g.bounds(nodes)
 		if (x0 > x1) return
-		const [px, py] = [60, 96] // clear of the corner buttons and the toolbar
+		const [px, py] = [SAFE[0] + 20, SAFE[1] + 32] // with room to spare
 		this.view.x = (x0 + x1) / 2
 		this.view.y = (y0 + y1) / 2
 		this.view.z = clampZoom(Math.min(1, (w - px * 2) / (x1 - x0), (h - py * 2) / (y1 - y0)))
@@ -450,6 +450,9 @@ export class App {
 		return this.g.nodeCount === 0
 	}
 }
+
+/** Room kept at the screen's sides and at its top and bottom: for the corner buttons and the toolbar. */
+export const SAFE = [40, 64] as const
 
 const round = (v: number) => Math.round(v * 10) / 10
 /** A 32-bit hash, as a fraction: sums of a few hardly ever collide. */

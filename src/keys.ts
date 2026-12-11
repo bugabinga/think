@@ -1,4 +1,4 @@
-import type { App } from "./app"
+import { type App, SAFE } from "./app"
 import { deleteSelected } from "./ui/toast"
 
 /** The keyboard's commands on the canvas: placing, naming, moving between and linking nodes, undo. */
@@ -100,8 +100,8 @@ export function step(app: App, w: number, h: number, dir: Dir, extend = false) {
 /** Brings node `i` into a `w`×`h` view, all of it clear of its edges, if it is not there yet. */
 export function reveal(app: App, w: number, h: number, i: number) {
 	const { g, view } = app
-	const mx = (w / 2 - 40) / view.z - g.hw[i]
-	const my = (h / 2 - 64) / view.z - g.hh[i]
+	const mx = (w / 2 - SAFE[0]) / view.z - g.hw[i]
+	const my = (h / 2 - SAFE[1]) / view.z - g.hh[i]
 	if (Math.abs(g.x[i] - view.x) > mx || Math.abs(g.y[i] - view.y) > my) {
 		view.x = g.x[i]
 		view.y = g.y[i]
