@@ -41,9 +41,12 @@ const count = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1
 /** Says what a change took away, with a way back: deletes and cuts, however they were made. */
 export function undoable(app: App, nodes: number, links: number) {
 	if (!nodes && !links) return
+	// the step this undoes: once another is made or undone, Undo here would take back something else
+	const { history } = app
+	const step = `${history.pushes}:${history.depth}`
 	toast(
 		nodes ? `Deleted ${count(nodes, "idea")}` : `Cut ${count(links, "link")}`,
-		[["Undo", () => app.undo()]],
+		[["Undo", () => step === `${history.pushes}:${history.depth}` && app.undo()]],
 		5000,
 	)
 }

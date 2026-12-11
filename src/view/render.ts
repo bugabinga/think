@@ -60,6 +60,7 @@ export class Renderer {
 	/** Forgets measured titles, e.g. once a font has loaded. */
 	remeasure() {
 		this.labels = []
+		this.farCache.clear()
 		this.app.dirty = true
 	}
 
@@ -119,7 +120,8 @@ export class Renderer {
 			if (g.alive(i) && g.degree[i] > 1 && g.title[i] && visible(i)) hubs.push(i)
 		hubs.sort((a, b) => g.degree[b] - g.degree[a])
 		const sel = app.selNodes.size <= 64 ? [...app.selNodes] : []
-		const order = [...sel, app.hoverNode, ...hubs.slice(0, 400)]
+		const hover = app.selNodes.has(app.hoverNode) ? -1 : app.hoverNode // drawn once, not twice
+		const order = [...sel, hover, ...hubs.slice(0, 400)]
 		const taken: number[] = [] // screen boxes: x0, y0, x1, y1
 		ctx.font = FONT
 		ctx.textAlign = "center"
@@ -130,9 +132,7 @@ export class Renderer {
 			if (i < 0 || !g.alive(i) || !g.title[i] || i === this.naming || !visible(i)) continue
 			const chosen = k <= sel.length // selected or hovered: always shown
 			if (!chosen && (placed >= 40 || app.selNodes.has(i) || i === app.hoverNode)) continue
-			const parts = Array.from(graphemes.segment(g.title[i]), (p) => p.segment)
-			const text = parts.length > 40 ? `${parts.slice(0, 39).join("")}…` : g.title[i]
-			const w = ctx.measureText(text).width
+			const { text, w } = this.farLabel(g.title[i])
 			const sx = (g.x[i] - view.x) * z + this.w / 2
 			const sy = (g.y[i] + g.hh[i] - view.y) * z + this.h / 2 + 8
 			const box = [sx - w / 2 - 4, sy - 2, sx + w / 2 + 4, sy + 20]
@@ -150,6 +150,20 @@ export class Renderer {
 			ctx.restore()
 		}
 		ctx.globalAlpha = 1
+	}
+
+	private farCache = new Map<string, { text: string; w: number }>()
+	/** A title as a far label: cut to 40 graphemes, and its width. Cached: labels are drawn every frame. */
+	private farLabel(title: string) {
+		let l = this.farCache.get(title)
+		if (!l) {
+			if (this.farCache.size > 4000) this.farCache.clear()
+			const parts = Array.from(graphemes.segment(title), (p) => p.segment)
+			const text = parts.length > 40 ? `${parts.slice(0, 39).join("")}…` : title
+			l = { text, w: this.ctx.measureText(text).width }
+			this.farCache.set(title, l)
+		}
+		return l
 	}
 
 	/** Screen to world coordinates. */

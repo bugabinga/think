@@ -36,6 +36,8 @@ const EXHAUST = 20
  */
 const HOPS = 2
 const HEAT = 240
+/** A link this stretched (relative) between a warm and a frozen node thaws the frozen one: a drag pulls. */
+const THAW = 0.6
 
 /**
  * Force simulation over a Graph. Unlinked nodes never move on their own; pinned (dragged) nodes are moved
@@ -65,6 +67,9 @@ export class Simulation {
 	private rad = new Float64Array(0)
 	/** Per node: seconds since interaction last warmed it. */
 	private cold = new Float32Array(0)
+	private warm = new Uint8Array(0)
+	/** The grid holds no or old positions (a new document): stir rebuilds it before looking near. */
+	private gridStale = true
 	private linkHead = new Int32Array(buckets(0))
 	private linkNext = new Int32Array(0)
 	private mid = new Float64Array(0)
@@ -100,6 +105,8 @@ export class Simulation {
 			this.midCell = new Int32Array(n * 2)
 		}
 		if (this.next.length < g.nodeCapacity) {
+			this.gridStale = true
+			this.warm = new Uint8Array(g.nodeCapacity)
 			const cold = new Float32Array(g.nodeCapacity) // new nodes are warm
 			cold.set(this.cold)
 			this.cold = cold
@@ -125,6 +132,7 @@ export class Simulation {
 	freeze() {
 		this.sync()
 		this.cold.fill(EXHAUST + 1)
+		this.gridStale = true
 	}
 
 	/**
@@ -136,15 +144,13 @@ export class Simulation {
 		const g = this.g
 		this.sync()
 		const cold = this.cold
-		if (!nodes) return cold.fill(0)
-		const warm = new Uint8Array(g.nodeEnd)
-		let n = 0
-		for (const i of nodes)
-			if (i < g.nodeEnd) {
-				warm[i] = 1
-				n++
-			}
-		if (!n) return
+		const seeds = nodes ? [...nodes].filter((i) => i < g.nodeEnd) : []
+		if (!nodes || seeds.length > g.nodeEnd / 2) return cold.fill(0) // most of it: all of it, at once
+		if (!seeds.length) return
+		if (this.gridStale) this.buildGrid()
+		const warm = this.warm
+		warm.fill(0, 0, g.nodeEnd)
+		for (const i of seeds) warm[i] = 1
 		for (let h = 1; h <= HOPS; h++)
 			for (let e = 0; e < g.linkEnd; e++)
 				if (g.linkAlive[e]) {
@@ -157,8 +163,7 @@ export class Simulation {
 		const { head, next, cx: ncx, cy: ncy } = this
 		const span = Math.ceil(HEAT / CELL)
 		const H2 = HEAT * HEAT
-		for (const i of nodes) {
-			if (i >= g.nodeEnd) continue
+		for (const i of seeds) {
 			const cx = cell(g.x[i])
 			const cy = cell(g.y[i])
 			for (let gx = cx - span; gx <= cx + span; gx++)
@@ -213,8 +218,15 @@ export class Simulation {
 
 		// springs, and tearing of links pulled out of the dragged set
 		const params = [Link.Group, Link.Depends, Link.Loose, Link.Opposes].map((t) => typeParams(c, t))
+		const cold = this.cold
 		for (let e = 0; e < g.linkEnd; e++) {
 			if (!g.linkAlive[e]) continue
+			const fa = cold[g.a[e]] > EXHAUST
+			const fb = cold[g.b[e]] > EXHAUST
+			if (fa && fb) {
+				this.strain[e] = 0 // frozen at both ends: no force can move it
+				continue
+			}
 			const t = g.type[e] as Link
 			const [lenF, kF] = params[t]
 			const a = g.a[e]
@@ -224,10 +236,16 @@ export class Simulation {
 			const d = Math.hypot(dx, dy) || 0.01
 			const rest = (c.rest + g.radius(a) + g.radius(b)) * lenF
 			const s = (d - rest) / rest
+			if (fa !== fb && s - this.base[e] > THAW) {
+				// pulled far: what it pulls on comes along, and so on down the line
+				if (fa) cold[a] = cold[b]
+				else cold[b] = cold[a]
+			}
 			const pa = flags[a] & F.Pinned
 			const pb = flags[b] & F.Pinned
 			// resting pre-stretch (from repulsion) doesn't count toward tearing
-			if (pa === pb) this.base[e] = Math.max(s, 0)
+			// (as it was when last warm at both ends: what thawing measures against too)
+			if (pa === pb && !fa && !fb) this.base[e] = Math.max(s, 0)
 			this.strain[e] = pa !== pb && t !== Link.Opposes && s - this.base[e] > TAUT ? this.yank : 0
 			let force = c.spring * kF * (d - rest)
 			if (t === Link.Opposes && force > 0) force = 0 // opposes only pushes
@@ -278,7 +296,7 @@ export class Simulation {
 		const R2 = R * R
 		const near = Math.min(R, NEAR)
 		const span = Math.ceil(R / CELL)
-		const { head, next, cx: ncx, cy: ncy, rad, cold } = this
+		const { head, next, cx: ncx, cy: ncy, rad } = this
 		for (let i = 0; i < g.nodeEnd; i++) {
 			if (!(flags[i] & F.Alive) || flags[i] & F.Pinned || degree[i] === 0 || cold[i] > EXHAUST) continue
 			const xi = x[i]
@@ -370,6 +388,7 @@ export class Simulation {
 
 	private buildGrid() {
 		const g = this.g
+		this.gridStale = false
 		this.head.fill(-1)
 		for (let i = 0; i < g.nodeEnd; i++) {
 			if (!g.alive(i)) continue
@@ -388,11 +407,12 @@ export class Simulation {
 	private pushLinksOffFreeNodes(k: number) {
 		const g = this.g
 		const { x, y, vx, vy, flags, degree } = g
-		const { head, next, cx: ncx, cy: ncy, rad } = this
+		const { head, next, cx: ncx, cy: ncy, rad, cold } = this
 		for (let e = 0; e < g.linkEnd; e++) {
 			if (!g.linkAlive[e]) continue
 			const a = g.a[e]
 			const b = g.b[e]
+			if (cold[a] > EXHAUST && cold[b] > EXHAUST) continue // frozen: the push would move nothing
 			const ax = x[a]
 			const ay = y[a]
 			const lx = x[b] - ax
@@ -440,7 +460,8 @@ export class Simulation {
 	private spreadLinks(k: number, range: number) {
 		const g = this.g
 		const { x, y, vx, vy, flags } = g
-		const { linkHead, linkNext, mid, midCell } = this
+		const { linkHead, linkNext, mid, midCell, cold } = this
+		const frozen = (e: number) => cold[g.a[e]] > EXHAUST && cold[g.b[e]] > EXHAUST
 		linkHead.fill(-1)
 		for (let e = 0; e < g.linkEnd; e++) {
 			if (!g.linkAlive[e]) continue
@@ -459,7 +480,7 @@ export class Simulation {
 		const R2 = range * range
 		const span = Math.ceil(range / CELL)
 		for (let e = 0; e < g.linkEnd; e++) {
-			if (!g.linkAlive[e]) continue
+			if (!g.linkAlive[e] || frozen(e)) continue // a frozen pair moves nothing; a mixed one is met from its warm side
 			const mx = mid[e * 2]
 			const my = mid[e * 2 + 1]
 			const cx = midCell[e * 2]
@@ -472,7 +493,9 @@ export class Simulation {
 			scan: for (let gx = cx - span; gx <= cx + span; gx++)
 				for (let gy = cy - span; gy <= cy + span; gy++)
 					for (let o = linkHead[hash(gx, gy, linkHead.length - 1)]; o !== -1; o = linkNext[o]) {
-						if (o <= e || midCell[o * 2] !== gx || midCell[o * 2 + 1] !== gy) continue // each pair once
+						// each pair once: from the lower warm link, or from the warm one if the other is frozen
+						if (o === e || (o < e && !frozen(o)) || midCell[o * 2] !== gx || midCell[o * 2 + 1] !== gy)
+							continue
 						let dx = mx - mid[o * 2]
 						let dy = my - mid[o * 2 + 1]
 						let d2 = dx * dx + dy * dy

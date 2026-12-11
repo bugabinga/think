@@ -250,3 +250,51 @@ describe("locality", () => {
 		expect(moved).toBeLessThan(15) // of 600
 	})
 })
+
+describe("locality, further", () => {
+	const chain = (n: number) => {
+		const g = new Graph()
+		for (let i = 0; i < n; i++) {
+			g.addNode(i * 110, 0)
+			if (i) g.addLink(i - 1, i, Link.Group)
+		}
+		const s = new Simulation(g)
+		for (let k = 0; k < 2400; k++) s.step(STEP)
+		s.freeze() // settled and asleep
+		return { g, s }
+	}
+	it("a far drag pulls the whole chain along, and the drop stays where it was dropped", () => {
+		const { g, s } = chain(10)
+		const end = 0
+		g.flags[end] |= F.Pinned
+		const [tx, ty] = [g.x[end] - 300, g.y[end] - 1500]
+		const [x0, y0] = [g.x[end], g.y[end]]
+		for (let k = 1; k <= 600; k++) {
+			g.x[end] = x0 + ((tx - x0) * k) / 600
+			g.y[end] = y0 + ((ty - y0) * k) / 600
+			s.stir([end]) // as the frame loop does while dragging
+			s.step(STEP)
+		}
+		g.flags[end] &= ~F.Pinned
+		s.plant([end])
+		for (let k = 0; k < 600; k++) s.step(STEP)
+		// the chain catching up tugs it a little (as much with the whole canvas warm: 290 px here)
+		expect(Math.hypot(g.x[end] - tx, g.y[end] - ty)).toBeLessThan(200)
+		for (let i = 1; i < 10; i++) {
+			const d = Math.hypot(g.x[i] - g.x[i - 1], g.y[i] - g.y[i - 1])
+			expect(d).toBeLessThan(220) // no link left stretched: the far end came along
+		}
+	})
+	it("a node placed on a frozen layout right after loading still makes room", () => {
+		const g = new Graph()
+		g.addNode(0, 0)
+		g.addNode(120, 0)
+		g.addLink(0, 1, Link.Group)
+		const s = new Simulation(g)
+		s.freeze() // loaded, never stepped
+		const n = g.addNode(5, 5)
+		s.stir([n])
+		for (let k = 0; k < 600; k++) s.step(STEP)
+		expect(Math.hypot(g.x[0] - g.x[n], g.y[0] - g.y[n])).toBeGreaterThan(40)
+	})
+})

@@ -425,20 +425,28 @@ export class App {
 	}
 }
 
+const round = (v: number) => Math.round(v * 10) / 10
+/** A 32-bit hash, as a fraction: sums of a few hardly ever collide. */
+const mix = (v: number) => {
+	let h = Math.imul(v ^ (v >>> 16), 0x45d9f3b)
+	h = Math.imul(h ^ (h >>> 16), 0x45d9f3b)
+	return ((h ^ (h >>> 16)) >>> 0) / 2 ** 32
+}
+
 /** Per node: what the layout depends on (alive, x, y, half-width), to tell what an undo changed. */
 function shape(g: Graph) {
 	const s = new Float64Array(g.nodeEnd * 4)
 	for (let i = 0; i < g.nodeEnd; i++) {
 		s[i * 4] = g.alive(i) ? g.degree[i] + 1 : 0
-		s[i * 4 + 1] = g.x[i]
-		s[i * 4 + 2] = g.y[i]
+		s[i * 4 + 1] = round(g.x[i]) // as a document stores it: a node moved less never counts as changed
+		s[i * 4 + 2] = round(g.y[i])
 		s[i * 4 + 3] = g.hw[i]
 	}
 	for (let e = 0; e < g.linkEnd; e++)
 		if (g.linkAlive[e]) {
-			// linked to whom, and how: a sum that changes when the links do
-			s[g.a[e] * 4] += (g.b[e] + 1) * 1e3 + g.type[e] * 1e9
-			s[g.b[e] * 4] += (g.a[e] + 1) * 1e3 + g.type[e] * 1e9
+			// linked to whom, and how: a sum of hashes, which changes when the links do
+			s[g.a[e] * 4] += mix(g.b[e] * 4 + g.type[e])
+			s[g.b[e] * 4] += mix(g.a[e] * 4 + g.type[e])
 		}
 	return s
 }

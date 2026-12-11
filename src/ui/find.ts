@@ -26,11 +26,7 @@ export class Finder {
 			if (e.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return
 			e.preventDefault()
 			e.stopPropagation() // ends finding, and nothing else
-			if (e.key === "Escape") {
-				app.select(this.before.sel)
-				Object.assign(app.view, this.before.view)
-				app.moved()
-			}
+			if (e.key === "Escape") this.back(true)
 			this.input.blur()
 		})
 		this.input.addEventListener("blur", () => {
@@ -51,15 +47,22 @@ export class Finder {
 		const { app } = this
 		const g = app.g
 		const q = this.input.value.trim().toLocaleLowerCase()
-		if (!q) {
-			this.count.textContent = ""
-			return app.select(this.before.sel)
-		}
 		const found: number[] = []
-		for (let i = 0; i < g.nodeEnd; i++)
-			if (g.alive(i) && g.title[i].toLocaleLowerCase().includes(q)) found.push(i)
-		this.count.textContent = found.length ? `${found.length}` : "none"
+		if (q)
+			for (let i = 0; i < g.nodeEnd; i++)
+				if (g.alive(i) && g.title[i].toLocaleLowerCase().includes(q)) found.push(i)
+		this.count.textContent = !q ? "" : found.length ? `${found.length}` : "none"
+		if (!found.length) return this.back(!q) // nothing found: what was selected stays, and where it was
 		app.select(found)
-		if (found.length) this.fit(found)
+		this.fit(found)
+	}
+
+	/** The selection from before finding, of what still exists; and the view, if `view`. */
+	private back(view: boolean) {
+		const { app } = this
+		app.select(this.before.sel.filter((i) => app.g.alive(i)))
+		if (!view) return
+		Object.assign(app.view, this.before.view)
+		app.moved()
 	}
 }

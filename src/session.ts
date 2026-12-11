@@ -133,6 +133,7 @@ export function startSession(app: App) {
 					[
 						"Return to them",
 						() => {
+							save() // your own canvas first: it is being left again
 							++latest // overtakes any step still loading
 							history.replaceState(null, "", hash)
 							show(edited, true)

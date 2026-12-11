@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { App } from "../src/app"
 import { LIMITS, parseDoc } from "../src/core/doc"
+import { generate } from "./gen"
 
 const app = () => new App((title) => 30 + title.length * 7)
 
@@ -203,5 +204,22 @@ describe("any sequence of commands", () => {
 				expect(parseDoc(a.doc())).not.toBeNull()
 			}
 		}
+	})
+})
+
+describe("undo and the layout", () => {
+	it("undoing a colour change on a settled canvas warms nothing", () => {
+		const a = app()
+		a.replace(generate("big", 4))
+		a.wake()
+		for (let k = 0; k < 3000; k++) a.sim.step(1 / 120)
+		a.sim.freeze()
+		a.select([0])
+		a.setColor(3)
+		a.undo()
+		const cold = (a.sim as unknown as { cold: Float32Array }).cold
+		let warm = 0
+		for (let i = 0; i < a.g.nodeEnd; i++) if (cold[i] < 20) warm++
+		expect(warm).toBe(0)
 	})
 })

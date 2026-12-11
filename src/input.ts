@@ -377,7 +377,7 @@ export class Input {
 			g.x[s] += dx
 			g.y[s] += dy
 		}
-		app.wake(app.selNodes) // the frame loop refreshes the rest of the drag
+		app.awake = app.dirty = true // the frame loop keeps them warm and refreshes the rest of the drag
 	}
 
 	/**

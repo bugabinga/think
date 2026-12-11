@@ -38,7 +38,7 @@ export function keyCommand(app: App, ev: KeyboardEvent, host: KeyHost): boolean 
 		const all: number[] = []
 		for (let i = 0; i < app.g.nodeEnd; i++) if (app.g.alive(i)) all.push(i)
 		app.select(all)
-	} else if ((k === "delete" || k === "backspace") && !app.dragging) deleteSelected(app)
+	} else if (k === "delete" || k === "backspace") deleteSelected(app)
 	else if (k === "home") app.showAll(host.w, host.h)
 	else if (k.startsWith("arrow") && !mod) step(app, host.w, host.h, k.slice(5) as Dir, ev.shiftKey)
 	else if (k === "l" && !mod && !ev.altKey && app.selNodes.size > 1) {
