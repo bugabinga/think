@@ -136,9 +136,14 @@ func TestStatic(t *testing.T) {
 	if !bytes.HasPrefix(plain, []byte("console.log(1)")) {
 		t.Fatal("gzip body")
 	}
-	res, _ = do(t, "GET", ts.URL+"/assets/app.js", nil, "If-None-Match", res.Header.Get("ETag"))
-	if res.StatusCode != http.StatusNotModified {
-		t.Fatalf("etag: %d", res.StatusCode)
+	tag := res.Header.Get("ETag")
+	for hdr, want := range map[string]int{tag: 304, `"x", W/` + tag: 304, `"x"`: 200} {
+		if res, _ = do(t, "GET", ts.URL+"/assets/app.js", nil, "If-None-Match", hdr, "Accept-Encoding", "gzip"); res.StatusCode != want {
+			t.Fatalf("etag %s: %d", hdr, res.StatusCode)
+		}
+	}
+	if res, _ = do(t, "GET", ts.URL+"/assets/app.js", nil, "If-None-Match", tag); res.StatusCode != 200 {
+		t.Fatalf("the gzip tag names no plain body: %d", res.StatusCode)
 	}
 	if res, _ := do(t, "GET", ts.URL+"/assets/missing.js", nil); res.StatusCode != 404 {
 		t.Fatalf("missing asset: %d", res.StatusCode)

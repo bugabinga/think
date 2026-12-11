@@ -407,23 +407,36 @@ func (s *static) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Content-Type", a.ctype)
 	h.Set("Vary", "Accept-Encoding")
-	h.Set("ETag", a.etag)
+	etag, body := a.etag, a.body
+	gz := a.gz != nil && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip")
+	if gz { // another representation: another tag
+		etag, body = strings.TrimSuffix(etag, `"`)+`-gz"`, a.gz
+	}
+	h.Set("ETag", etag)
 	if strings.HasPrefix(p, "/assets/") {
 		h.Set("Cache-Control", "public, max-age=31536000, immutable") // names carry a content hash
 	} else {
 		h.Set("Cache-Control", "no-cache")
 	}
-	if r.Header.Get("If-None-Match") == a.etag {
+	if matches(r.Header.Get("If-None-Match"), etag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	body := a.body
-	if a.gz != nil && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+	if gz {
 		h.Set("Content-Encoding", "gzip")
-		body = a.gz
 	}
 	h.Set("Content-Length", strconv.Itoa(len(body)))
 	if r.Method != http.MethodHead {
 		w.Write(body)
 	}
+}
+
+// matches tells whether an If-None-Match list names etag, by weak comparison (RFC 9110, 13.1.2).
+func matches(list, etag string) bool {
+	for _, t := range strings.Split(list, ",") {
+		if t = strings.TrimPrefix(strings.TrimSpace(t), "W/"); t == "*" || t == etag {
+			return true
+		}
+	}
+	return false
 }
