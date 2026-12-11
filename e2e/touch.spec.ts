@@ -97,5 +97,6 @@ test("a double tap low on the screen opens the sheet showing the notes, with no 
 	await expect(page.locator("#sheet textarea")).toHaveCount(0)
 	await expect(page.locator("#sheet .md h1")).toHaveText("Plan")
 	await expect(page.locator("#sheet .title")).not.toBeFocused()
+	await expect(page.locator("#panel")).toBeHidden() // under the sheet: not glowing through it
 	expect(errors).toEqual([])
 })

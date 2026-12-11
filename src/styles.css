@@ -157,6 +157,12 @@ svg {
 	width: max-content; /* one row while it fits: centred by a 50% left, it would otherwise wrap at half width */
 	max-width: calc(100vw - 20px);
 }
+/* a bottom sheet covers the toolbar: hidden, not glowing through the glass */
+@media (max-width: 640px) {
+	body:has(.sheet:not([hidden])) .panel {
+		visibility: hidden;
+	}
+}
 /* keep the toolbar and messages clear of an open sheet on wide screens */
 @media (min-width: 641px) {
 	body:has(.sheet:not([hidden])) :is(.panel, .messages) {

@@ -513,7 +513,11 @@ test("find by name selects the matches and shows them; Escape goes back", async 
 	await expect(page.locator(".find")).toBeHidden()
 	expect((await state(page)).sel).toEqual(before)
 	await page.keyboard.press("/")
-	await page.keyboard.type("plan")
+	await page.keyboard.type("planz")
+	await expect(page.locator(".find .count")).toHaveText("none")
+	await page.keyboard.press("Enter") // nothing to keep: the query stays open, to be fixed
+	await expect(page.locator(".find input")).toBeFocused()
+	await page.keyboard.press("Backspace")
 	await page.keyboard.press("Enter")
 	expect(
 		await page.evaluate(() => [...window.think.app.selNodes].map((i) => window.think.app.g.title[i])),

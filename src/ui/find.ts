@@ -27,6 +27,7 @@ export class Finder {
 			e.preventDefault()
 			e.stopPropagation() // ends finding, and nothing else
 			if (e.key === "Escape") this.back(true)
+			else if (this.count.textContent === "none") return // nothing to keep: the query stays, to be fixed
 			this.input.blur()
 		})
 		this.input.addEventListener("blur", () => {
