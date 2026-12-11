@@ -26,8 +26,8 @@ export class Sheet {
 	open = false
 	private node = -1
 	private editing = false
-	/** Icon and note the sheet was built with. */
-	private content = ""
+	private lastIcon = ""
+	private lastNote = ""
 	private picking = false
 	private source: IconSource = SOURCES[0]
 	private query = ""
@@ -107,38 +107,30 @@ export class Sheet {
 	close() {
 		if (!this.open) return
 		this.open = false
+		this.node = -1
 		this.editing = this.picking = false
-		this.sync()
+		this.el.hidden = true
 		if (this.el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur()
 		this.onClose()
 	}
 
 	/** Follows the selection; rebuilds when the node changes, leaves focused fields alone otherwise. */
 	sync() {
+		if (!this.open) return
 		const { selNodes, selLinks, g } = this.app
-		const i = selNodes.size === 1 && !selLinks.size ? (selNodes.values().next().value as number) : -1
-		if (this.open && (i < 0 || !g.alive(i))) return this.close() // nothing to show: closed for good
-		this.el.hidden = !this.open
-		if (!this.open) {
-			this.node = -1
-			return
-		}
-		// rebuild for another node, or when icon or note changed under it (undo, redo); never mid-edit
-		const content = `${g.icon[i]}\0${g.note[i]}`
-		if (i !== this.node) {
-			this.node = i
-			this.editing = this.picking = false
-			this.content = content
-			this.build()
-		} else if (this.editing || this.picking)
-			this.content = content // the sheet's own edit
-		else if (content !== this.content) {
-			this.content = content
-			this.build()
-		} else {
-			const t = this.el.querySelector<HTMLInputElement>(".title")
-			if (t && document.activeElement !== t && t.value !== g.title[i]) t.value = g.title[i]
-		}
+		const i = selNodes.values().next().value
+		if (i === undefined || selNodes.size !== 1 || selLinks.size || !g.alive(i)) return this.close()
+		this.el.hidden = false
+		const changedNode = i !== this.node
+		const changedContent = this.lastIcon !== g.icon[i] || this.lastNote !== g.note[i]
+		this.node = i
+		this.lastIcon = g.icon[i]
+		this.lastNote = g.note[i]
+		if (changedNode) this.editing = this.picking = false
+		if (this.editing || this.picking) return // don't replace an active field
+		if (changedNode || changedContent) return this.build()
+		const title = this.el.querySelector<HTMLInputElement>(".title")
+		if (title && document.activeElement !== title && title.value !== g.title[i]) title.value = g.title[i]
 	}
 
 	private build() {
@@ -200,6 +192,11 @@ export class Sheet {
 	private picker() {
 		const { app } = this
 		const i = this.node
+		const choose = (ref: string) => {
+			app.setIcon(i, ref)
+			this.picking = false
+			this.build()
+		}
 		const grid = h("div", { class: "grid", role: "listbox", "aria-label": "Icons" })
 		const fill = () => {
 			const color = ink()
@@ -211,11 +208,7 @@ export class Sheet {
 						title: it.label,
 						"aria-label": it.label,
 						role: "option",
-						onclick: () => {
-							app.setIcon(i, it.ref)
-							this.picking = false
-							this.build()
-						},
+						onclick: () => choose(it.ref),
 					})
 					b.append(iconCanvas(it.ref, color))
 					return b
@@ -248,18 +241,7 @@ export class Sheet {
 					s.label,
 				),
 			),
-			h(
-				"button",
-				{
-					class: "tool",
-					onclick: () => {
-						app.setIcon(i, "")
-						this.picking = false
-						this.build()
-					},
-				},
-				"None",
-			),
+			h("button", { class: "tool", onclick: () => choose("") }, "None"),
 		)
 		this.source.load().then(fill, () => grid.replaceChildren("Icons are unavailable offline."))
 		// the last search, ready to be typed over; on touch no keyboard unasked: it would cover the icons
