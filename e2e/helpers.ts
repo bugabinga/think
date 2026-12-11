@@ -53,9 +53,13 @@ export async function drag(
 	await page.waitForTimeout(150)
 }
 
-/** Waits until the simulation sleeps. */
-export const settle = (page: Page) =>
-	page.waitForFunction(() => !window.think.app.awake, undefined, { timeout: 30_000 })
+/** Waits until the simulation sleeps: fast-forwarded, as the app does under reduced motion. */
+export async function settle(page: Page) {
+	const reduced = await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)
+	await page.emulateMedia({ reducedMotion: "reduce" })
+	await page.waitForFunction(() => !window.think.app.awake, undefined, { timeout: 30_000 })
+	if (!reduced) await page.emulateMedia({ reducedMotion: null })
+}
 
 /** Places nodes by clicking empty canvas; returns their ids. */
 export async function place(page: Page, points: [number, number][]) {

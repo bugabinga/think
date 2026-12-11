@@ -1,5 +1,5 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test"
-import { at, open, place } from "./helpers"
+import { at, open, place, settle } from "./helpers"
 
 /** Titles of the canvas stored in this origin's IndexedDB. */
 const stored = (page: Page) =>
@@ -188,10 +188,12 @@ test("two open tabs go quiet after an edit, and the editing tab keeps its undo",
 		app.link([app.addNode(60, 40)], 0) // linked: the layout moves, then settles
 	})
 	await expect.poll(() => other.evaluate(() => window.think.app.g.nodeCount)).toBe(2)
-	await page.waitForTimeout(3000)
+	await settle(page)
+	await page.waitForTimeout(600) // the settled layout is saved
 	const saves = () => page.evaluate(() => (window as unknown as { saves: number }).saves)
 	const before = await saves()
-	await page.waitForTimeout(3000)
+	await page.waitForTimeout(2000) // longer than a debounced save and a view save apart
+
 	expect(await saves()).toBe(before)
 	expect(await page.evaluate(() => window.think.app.history.canUndo)).toBe(true)
 })
@@ -202,7 +204,7 @@ test("a reload shows the layout exactly as it was left", async ({ page }) => {
 		const ids = [0, 1, 2, 3, 4, 5].map((k) => app.addNode(k * 90, (k % 2) * 80))
 		for (let k = 1; k < ids.length; k++) app.link([ids[k]], ids[k - 1])
 	})
-	await page.waitForFunction(() => !window.think.app.awake, undefined, { timeout: 30_000 })
+	await settle(page)
 	await page.waitForTimeout(600) // the settled layout is saved
 	const where = () => page.evaluate(() => window.think.app.doc().nodes.map((n) => [n[1], n[2]]))
 	const before = await where()
