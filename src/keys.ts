@@ -12,6 +12,7 @@ export interface KeyHost {
 	name(node: number, text?: string): void
 	open(node: number): void
 	find(): void
+	help(): void
 }
 
 /** Runs the command for a key on the canvas; false if the key means nothing here. */
@@ -32,6 +33,7 @@ export function keyCommand(app: App, ev: KeyboardEvent, host: KeyHost): boolean 
 		host.name(one)
 	} else if (one >= 0 && ev.key === "Enter") host.open(one)
 	else if ((mod && k === "f") || (k === "/" && !mod)) host.find()
+	else if (ev.key === "?" && !mod) host.help()
 	else if (mod && k === "z") ev.shiftKey ? app.redo() : app.undo()
 	else if (mod && k === "y") app.redo()
 	else if (mod && k === "a") {
@@ -39,9 +41,11 @@ export function keyCommand(app: App, ev: KeyboardEvent, host: KeyHost): boolean 
 		for (let i = 0; i < app.g.nodeEnd; i++) if (app.g.alive(i)) all.push(i)
 		app.select(all)
 	} else if (k === "delete" || k === "backspace") deleteSelected(app)
+	else if (ev.altKey)
+		return false // Alt+arrows are the browser's back and forward
 	else if (k === "home") app.showAll(host.w, host.h)
 	else if (k.startsWith("arrow") && !mod) step(app, host.w, host.h, k.slice(5) as Dir, ev.shiftKey)
-	else if (k === "l" && !mod && !ev.altKey && app.selNodes.size > 1) {
+	else if (k === "l" && !mod && app.selNodes.size > 1) {
 		const sel = [...app.selNodes] // linked to the node selected last
 		app.link(sel, sel.pop() as number)
 	} else return false

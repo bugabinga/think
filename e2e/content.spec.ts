@@ -362,3 +362,41 @@ test("with reduced motion nothing pops or flows; Space opens the notes like Ente
 	await page.keyboard.press(" ")
 	await expect(page.getByRole("textbox", { name: "Notes" })).toBeFocused()
 })
+
+test("with reduced motion the layout settles out of sight: a node is drawn where it was, then where it rests", async ({
+	page,
+}) => {
+	await page.emulateMedia({ reducedMotion: "reduce" })
+	const [a] = await place(page, [
+		[300, 400],
+		[1000, 400],
+	])
+	await page.waitForFunction(() => !window.think.app.awake)
+	await page.evaluate((a) => {
+		const { app, renderer } = window.think
+		const draw = renderer.draw.bind(renderer)
+		const seen = new Set<number>()
+		Object.assign(window, { seen })
+		renderer.draw = (t: number) => {
+			seen.add(Math.round(app.g.x[a]))
+			draw(t)
+		}
+	}, a)
+	const from = await page.evaluate((a) => Math.round(window.think.app.g.x[a]), a)
+	await page.keyboard.press("Control+a")
+	await page.keyboard.press("l")
+	await page.waitForFunction(() => !window.think.app.awake)
+	await page.waitForTimeout(100)
+	const seen = await page.evaluate(() => [...(window as unknown as { seen: Set<number> }).seen])
+	const to = await page.evaluate((a) => Math.round(window.think.app.g.x[a]), a)
+	expect(Math.abs(to - from)).toBeGreaterThan(100) // it did move
+	expect(seen.filter((x) => x !== from && x !== to)).toEqual([])
+})
+
+test("? opens and closes the help", async ({ page }) => {
+	await page.locator("#canvas").focus()
+	await page.keyboard.press("?")
+	await expect(page.locator("#help")).toBeVisible()
+	await page.keyboard.press("?")
+	await expect(page.locator("#help")).toBeHidden()
+})

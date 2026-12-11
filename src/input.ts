@@ -268,6 +268,7 @@ export class Input {
 
 	/** Opens finding by name. */
 	onFind = () => {}
+	onHelp = () => {}
 	/** Opens a node for editing: a double tap or click on it. */
 	onOpen = (_node: number) => {}
 	/** Names a node in place, starting with `text` if given: just placed, tapped while selected, or typed on. */
@@ -581,6 +582,7 @@ export class Input {
 			name: (i, text) => input.onName(i, text),
 			open: (i) => input.onOpen(i),
 			find: () => input.onFind(),
+			help: () => input.onHelp(),
 		}
 	})()
 }

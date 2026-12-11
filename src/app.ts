@@ -182,6 +182,7 @@ export class App {
 
 	/** Replaces the canvas with `doc`, as one undo step. */
 	open(doc: Doc) {
+		if (this.dragging) return
 		this.commit()
 		this.restore(doc)
 	}
@@ -190,6 +191,7 @@ export class App {
 	private restore(d: Doc) {
 		this.editKey = ""
 		const before = shape(this.g)
+		const titles = this.g.title.slice()
 		this.replace(d, true)
 		const after = shape(this.g)
 		const changed: number[] = []
@@ -202,7 +204,13 @@ export class App {
 		this.wake(changed.filter((i) => this.g.alive(i)).concat(neighbours(this.g, changed)))
 		// what came back is selected: a delete undone can be deleted again, or moved, at once
 		const back = changed.filter((i) => this.g.alive(i) && !(before[i * 4] > 0))
-		if (back.length) {
+		// unless it is another document: its ids name other nodes, so nothing in it is "back"
+		let kept = 0
+		let renamed = 0
+		for (let i = 0; i < titles.length; i++)
+			if (before[i * 4] > 0 && this.g.alive(i)) titles[i] === this.g.title[i] ? kept++ : renamed++
+		if (renamed > 1 && renamed > kept) this.selNodes.clear()
+		else if (back.length) {
 			this.selNodes.clear()
 			for (const i of back) this.selNodes.add(i)
 		}

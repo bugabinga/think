@@ -493,7 +493,7 @@ export class Renderer {
 			})
 		}
 		// what is dragged is under the pointer; all of it a speck far out is as good as lost
-		const speck = !!far && (sx1 - sx0) * z < W / 3 && (sy1 - sy0) * z < H / 3
+		const speck = !!far && seen > 0 && (sx1 - sx0) * z < W / 3 && (sy1 - sy0) * z < H / 3
 		this.lost = (seen < g.nodeCount || speck) && !app.dragging
 		for (const i of app.selNodes) if (g.flags[i] & F.Pinned) this.node(i, t, true, px, z)
 		if (z <= 0.3) this.farLabels(L, R, T, B)

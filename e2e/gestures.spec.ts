@@ -403,6 +403,15 @@ test("zoomed so far out that the canvas is a speck, the button brings it back", 
 	await expect(page.locator("#fit")).toBeVisible()
 	await page.locator("#fit").click()
 	await expect(page.locator("#fit")).toBeHidden()
+	// an empty canvas far out has nothing to bring back
+	await page.evaluate(() => {
+		window.think.app.view.z = 0.1
+		window.think.app.dirty = true
+	})
+	await page.keyboard.press("Control+a")
+	await page.keyboard.press("Delete")
+	await page.waitForTimeout(100)
+	await expect(page.locator("#fit")).toBeHidden()
 })
 
 test("Escape during a drag puts everything back, with nothing to redo", async ({ page }) => {

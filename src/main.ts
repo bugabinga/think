@@ -49,7 +49,7 @@ const cards = [$("help")]
 const toggleCard = (card: HTMLElement) => {
 	for (const c of cards) c.hidden = c === card ? !c.hidden : true
 }
-$("help-btn").onclick = () => toggleCard(cards[0])
+input.onHelp = $("help-btn").onclick = () => toggleCard(cards[0])
 $("help-close").onclick = () => {
 	cards[0].hidden = true
 	$("help-btn").focus()
@@ -146,25 +146,35 @@ renderer.resize()
 /* frame loop: fixed-step physics while awake, redraw when something changed */
 let last = performance.now()
 let acc = 0
+const calm = matchMedia("(prefers-reduced-motion: reduce)")
 function frame(t: number) {
 	requestAnimationFrame(frame)
 	const dt = Math.min(0.05, (t - last) / 1000)
 	last = t
 	if (app.awake) {
-		acc += dt
+		// with reduced motion the layout settles out of sight, and only where it comes to rest is drawn
+		const still = calm.matches && !app.dragging
+		acc = still ? 0 : acc + dt
 		let n = 0
+		let rest = false
 		// at most ~6 ms of physics per frame: a heavy canvas moves in slow motion rather than stalling
-		const budget = performance.now() + 6
-		while (acc >= STEP && (n === 0 || performance.now() < budget)) {
+		const budget = performance.now() + (still ? 30 : 6)
+		while ((still || acc >= STEP) && (n === 0 || performance.now() < budget)) {
 			app.sim.step(STEP)
 			acc -= STEP
 			n++
+			rest = still && app.sim.settled()
+			if (rest) break
 		}
-		if (acc >= STEP) acc = 0
+		if (acc >= STEP || still) acc = 0
+		if (!still || rest) {
+			app.keepInView(renderer.w, renderer.h)
+			app.dirty = true
+		}
 		if (app.dragging) {
 			input.refreshDrag()
 			app.sim.stir(app.selNodes)
-		} else if (n && app.sim.settled()) {
+		} else if (still ? rest : n && app.sim.settled()) {
 			app.awake = false
 			app.follow = []
 			app.sim.unplant()
@@ -174,8 +184,6 @@ function frame(t: number) {
 			app.unsaved = true // the layout settled somewhere new
 			session.save()
 		}
-		app.keepInView(renderer.w, renderer.h)
-		app.dirty = true
 	}
 	if (renderer.animating) app.dirty = true
 	if (app.dirty) {

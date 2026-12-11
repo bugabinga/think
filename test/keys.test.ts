@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { App } from "../src/app"
 import { rank } from "../src/icons/source"
-import { freeSpot, reveal, step } from "../src/keys"
+import { freeSpot, type KeyHost, keyCommand, reveal, step } from "../src/keys"
 
 const app = () => new App((title) => 30 + title.length * 7)
 
@@ -50,5 +50,15 @@ describe("icon search", () => {
 			"lighthouse",
 		])
 		expect(rank(items, "", (s) => s, 2)).toEqual(["house", "lighthouse"])
+	})
+	it("Alt+arrows are left to the browser: back and forward", () => {
+		const a = app()
+		a.select([a.addNode(0, 0)])
+		a.addNode(200, 0)
+		const host = { w: 800, h: 600 } as KeyHost
+		const key = (key: string, altKey: boolean) => keyCommand(a, { key, altKey } as KeyboardEvent, host)
+		expect(key("ArrowLeft", true)).toBe(false)
+		expect(key("Home", true)).toBe(false)
+		expect(key("ArrowRight", false)).toBe(true)
 	})
 })

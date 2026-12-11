@@ -117,7 +117,7 @@ export function startSession(app: App) {
 		app.unsaved = true
 		save()
 		if (!writable) return toast("Kept here, but it cannot be saved.")
-		if (!previous?.nodes.length) return
+		if (!previous?.nodes.length) return toast("Kept as your canvas.")
 		// your previous canvas stays in reach for as long as this tab is open: past the oldest undo step,
 		// or at once from the toast, as a step of its own
 		app.history.base(previous)

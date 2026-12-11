@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { App } from "../src/app"
-import { LIMITS, parseDoc } from "../src/core/doc"
+import { LIMITS, parseDoc, toDoc } from "../src/core/doc"
 import { generate } from "./gen"
 
 const app = () => new App((title) => 30 + title.length * 7)
@@ -118,6 +118,17 @@ describe("app", () => {
 		expect([...a.selNodes].sort()).toEqual([n, m].sort())
 		a.deleteSelection()
 		expect(a.g.nodeCount).toBe(0)
+	})
+	it("opening another document selects none of it, even where its ids are the old ones", () => {
+		const a = app()
+		for (let k = 0; k < 3; k++) a.setTitle(a.addNode(k * 200, 0), `old ${k}`)
+		const b = app()
+		for (let k = 0; k < 6; k++) b.setTitle(b.addNode(k * 200, 0), `new ${k}`)
+		a.select([0, 1])
+		a.open(toDoc(b.g))
+		expect(a.selNodes.size).toBe(0)
+		a.undo()
+		expect(a.selNodes.size).toBe(0)
 	})
 	it("a cancelled rename leaves no undo step behind", () => {
 		const a = app()
