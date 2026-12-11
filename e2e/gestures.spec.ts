@@ -440,8 +440,10 @@ test("a drag called off leaves the settled layout around it as it was", async ({
 		for (let k = 1; k < 160; k++) app.link([ids[k]], ids[Math.floor(rnd() * k)])
 		for (let k = 0; k < 40; k++) app.link([ids[Math.floor(rnd() * 160)]], ids[Math.floor(rnd() * 160)])
 		app.select([])
+		for (let k = 0; k < 1500; k++) app.sim.step(1 / 120) // settled here, at once, not frame by frame
+		app.sim.freeze()
+		app.awake = false
 	})
-	await settle(page)
 	const where = () =>
 		page.evaluate(() => Array.from(window.think.app.g.x).concat(Array.from(window.think.app.g.y)))
 	const before = await where()
@@ -451,8 +453,9 @@ test("a drag called off leaves the settled layout around it as it was", async ({
 	for (let k = 1; k <= 4; k++) await page.mouse.move(p.x + k * 3, p.y)
 	await page.keyboard.press("Escape")
 	await page.mouse.up()
-	await page.waitForTimeout(100)
-	await settle(page)
+	await page.evaluate(() => {
+		for (let k = 0; k < 600; k++) window.think.app.sim.step(1 / 120) // whatever it would go on to do
+	})
 	const after = await where()
 	expect(Math.max(...after.map((v, i) => Math.abs(v - before[i])))).toBeLessThan(2)
 })
