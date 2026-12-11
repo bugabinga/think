@@ -7,6 +7,7 @@ import { defineConfig, devices } from "@playwright/test"
 const port = 4791
 export default defineConfig({
 	testDir: "e2e",
+	outputDir: "build/test-results", // all output under build/
 	fullyParallel: true,
 	workers: "100%", // the tests run on a clock of their own: a busy machine slows them, never fails them
 	forbidOnly: true,

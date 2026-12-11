@@ -1,7 +1,5 @@
 node_modules/
+build/
+# the web app, built here for go:embed (which cannot reach outside the Go module)
 server/dist/*
 !server/dist/.keep
-build/
-test-results/
-playwright-report/
-*.tsbuildinfo
