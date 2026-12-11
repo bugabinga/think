@@ -389,6 +389,22 @@ test("when everything is off screen, a button (or Home) brings it back", async (
 	await expect(page.locator("#fit")).toBeHidden()
 })
 
+test("zoomed so far out that the canvas is a speck, the button brings it back", async ({ page }) => {
+	await place(page, [
+		[600, 400],
+		[700, 400],
+	])
+	await page.mouse.move(650, 400)
+	for (let k = 0; k < 40 && (await page.evaluate(() => window.think.app.view.z)) > 0.1; k++) {
+		await page.mouse.wheel(0, 400)
+		await page.waitForTimeout(16)
+	}
+	expect(await page.evaluate(() => window.think.app.view.z)).toBeLessThanOrEqual(0.3)
+	await expect(page.locator("#fit")).toBeVisible()
+	await page.locator("#fit").click()
+	await expect(page.locator("#fit")).toBeHidden()
+})
+
 test("Escape during a drag puts everything back, with nothing to redo", async ({ page }) => {
 	const [a] = await place(page, [[600, 400]])
 	const p = await at(page, a)
