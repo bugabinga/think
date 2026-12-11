@@ -190,25 +190,23 @@ export class App {
 	/** Undo, redo or revert: back to a recorded state, which then settles where it likes. */
 	private restore(d: Doc) {
 		this.editKey = ""
-		const before = shape(this.g)
+		const before = shape(toDoc(this.g))
 		const titles = this.g.title.slice()
 		this.replace(d, true)
-		const after = shape(this.g)
-		const changed: number[] = []
-		for (let i = 0; i < Math.max(before.length, after.length) / 4; i++)
-			for (let k = 0; k < 4; k++)
-				if ((before[i * 4 + k] ?? Number.NaN) !== after[i * 4 + k]) {
-					changed.push(i)
-					break
-				}
-		this.wake(changed.filter((i) => this.g.alive(i)).concat(neighbours(this.g, changed)))
-		// what came back is selected: a delete undone can be deleted again, or moved, at once
-		const back = changed.filter((i) => this.g.alive(i) && !(before[i * 4] > 0))
-		// unless it is another document: its ids name other nodes, so nothing in it is "back"
+		const after = shape(d)
+		const changed = [...before.keys()].filter((i) => after.get(i) !== before.get(i))
+		const back = [...after.keys()].filter((i) => !before.has(i))
+		this.wake(
+			changed
+				.concat(back)
+				.filter((i) => this.g.alive(i))
+				.concat(neighbours(this.g, changed.concat(back))),
+		)
+		// what came back is selected: a delete undone can be deleted again, or moved, at once; unless it is
+		// another document, whose ids name other nodes, so that nothing in it is "back"
 		let kept = 0
 		let renamed = 0
-		for (let i = 0; i < titles.length; i++)
-			if (before[i * 4] > 0 && this.g.alive(i)) titles[i] === this.g.title[i] ? kept++ : renamed++
+		for (const i of before.keys()) if (after.has(i)) titles[i] === this.g.title[i] ? kept++ : renamed++
 		if (renamed > 1 && renamed > kept) this.selNodes.clear()
 		else if (back.length) {
 			this.selNodes.clear()
@@ -454,30 +452,20 @@ export class App {
 /** Room kept at the screen's sides and at its top and bottom: for the corner buttons and the toolbar. */
 export const SAFE = [40, 64] as const
 
-const round = (v: number) => Math.round(v * 10) / 10
-/** A 32-bit hash, as a fraction: sums of a few hardly ever collide. */
-const mix = (v: number) => {
-	let h = Math.imul(v ^ (v >>> 16), 0x45d9f3b)
-	h = Math.imul(h ^ (h >>> 16), 0x45d9f3b)
-	return ((h ^ (h >>> 16)) >>> 0) / 2 ** 32
-}
-
-/** Per node: what the layout depends on (alive, x, y, half-width), to tell what an undo changed. */
-function shape(g: Graph) {
-	const s = new Float64Array(g.nodeEnd * 4)
-	for (let i = 0; i < g.nodeEnd; i++) {
-		s[i * 4] = g.alive(i) ? g.degree[i] + 1 : 0
-		s[i * 4 + 1] = round(g.x[i]) // as a document stores it: a node moved less never counts as changed
-		s[i * 4 + 2] = round(g.y[i])
-		s[i * 4 + 3] = g.hw[i]
+/** Per node: what the layout depends on (place, size, links), to tell what an undo changed. */
+function shape(doc: Doc) {
+	const links = new Map<number, string[]>()
+	const add = (i: number, to: string) => links.get(i)?.push(to) ?? links.set(i, [to])
+	for (const [a, b, t] of doc.links) {
+		add(a, `${b}:${t}`)
+		add(b, `${a}:${t}`)
 	}
-	for (let e = 0; e < g.linkEnd; e++)
-		if (g.linkAlive[e]) {
-			// linked to whom, and how: a sum of hashes, which changes when the links do
-			s[g.a[e] * 4] += mix(g.b[e] * 4 + g.type[e])
-			s[g.b[e] * 4] += mix(g.a[e] * 4 + g.type[e])
-		}
-	return s
+	return new Map(
+		doc.nodes.map(([i, x, y, , , title, icon]) => [
+			i,
+			JSON.stringify([x, y, title, icon, links.get(i)?.sort()]),
+		]),
+	)
 }
 
 /** The nodes linked to any of `nodes`. */
