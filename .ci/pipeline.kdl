@@ -1,0 +1,32 @@
+trigger main {
+  push {
+    branch "main"
+  }
+}
+
+// Publish the exact binary exercised by Playwright, from the same checkout.
+job image {
+  trigger ref=main
+  image {
+    build {
+      containerfile ".ci/check.Containerfile"
+    }
+  }
+  run "export HOME=$(mktemp -d) MISE_TRUSTED_CONFIG_PATHS=/work CHROMIUM=/usr/bin/chromium E2E_WORKERS=1 CGO_ENABLED=0"
+  run "mise run -j 1 check" description="Lint, unit tests, Go vet and tests, desktop and touch E2E"
+  run "sh .ci/image.sh" description="Pack checked binary"
+  publish registry {
+    from "image.tar"
+    to "registry.bugabinga.net/think/web:${rev}"
+  }
+}
+job deploy {
+  trigger ref=main
+  image {
+    build {
+      containerfile ".ci/deploy.Containerfile"
+    }
+  }
+  secret toad-token env="TOAD_TOKEN"
+  run "sh .ci/deploy.sh" description="Deploy published revision and wait for promotion"
+}

@@ -1,0 +1,9 @@
+service "think" {
+  image "registry.bugabinga.net/think/web"
+  port 8080
+  readiness http="/healthz"
+  volume "data" "/data"
+  expose {
+    max-body "2M"
+  }
+}

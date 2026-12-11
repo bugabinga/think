@@ -42,7 +42,8 @@ outputs = ["build/web.stamp", "server/dist/index.html"]
 [tasks.e2e]
 description = "End-to-end tests in Chromium against the production server"
 depends = ["build"]
-run = "playwright test"
+# Chromium processes see the host CPU count even under Luci's CPU/memory quota.
+run = 'playwright test ${E2E_WORKERS:+--workers="$E2E_WORKERS"}'
 
 [tasks.build]
 description = "Build the server binary with the web app embedded: build/think"
