@@ -8,6 +8,36 @@ const CELL = 160
 const buckets = (n: number) => 2 ** Math.max(12, Math.ceil(Math.log2(2 * n)))
 const hash = (x: number, y: number, mask: number) => (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) & mask
 const cell = (v: number) => Math.floor(v / CELL)
+
+/** A spatial hash of ids by CELL px cell; each id keeps its cell, which tells hash collisions apart. */
+class Grid {
+	head = new Int32Array(buckets(0)).fill(-1) // empty: nothing near
+	next = new Int32Array(0)
+	cx = new Int32Array(0)
+	cy = new Int32Array(0)
+	/** Room for ids below `n`; growing empties it. */
+	size(n: number) {
+		if (this.next.length >= n) return
+		this.next = new Int32Array(n)
+		this.cx = new Int32Array(n)
+		this.cy = new Int32Array(n)
+		this.head = new Int32Array(buckets(n)).fill(-1)
+	}
+	add(i: number, x: number, y: number) {
+		this.cx[i] = cell(x)
+		this.cy[i] = cell(y)
+		const h = hash(this.cx[i], this.cy[i], this.head.length - 1)
+		this.next[i] = this.head[h]
+		this.head[h] = i
+	}
+	/** The first id in cell (gx, gy)'s bucket: follow `next`, skipping the ids not `in` that cell. */
+	first(gx: number, gy: number) {
+		return this.head[hash(gx, gy, this.head.length - 1)]
+	}
+	in(j: number, gx: number, gy: number) {
+		return this.cx[j] === gx && this.cy[j] === gy
+	}
+}
 /**
  * Most neighbours a node (or link) feels per step. A real layout has far fewer within range; a crafted
  * one with thousands stacked on one spot would otherwise cost the square of its size every step.
@@ -77,21 +107,17 @@ export class Simulation {
 	private topoVersion = -1
 	private hold = new Float32Array(0)
 	private base = new Float32Array(0)
-	private head = new Int32Array(buckets(0)).fill(-1)
-	private next = new Int32Array(0)
-	/** Per node, as last binned: its cell (to skip hash collisions) and radius. */
-	private cx = new Int32Array(0)
-	private cy = new Int32Array(0)
+	/** Nodes, and their radii, as last binned. */
+	private grid = new Grid()
 	private rad = new Float64Array(0)
 	/** Per node: seconds since interaction last warmed it. */
 	private cold = new Float32Array(0)
 	private warm = new Uint8Array(0)
 	/** The grid holds no or old positions (a new document): stir rebuilds it before looking near. */
 	private gridStale = true
-	private linkHead = new Int32Array(buckets(0))
-	private linkNext = new Int32Array(0)
+	/** Link midpoints. */
+	private links = new Grid()
 	private mid = new Float64Array(0)
-	private midCell = new Int32Array(0)
 	private stepCount = 0
 	/** Seconds since the last interaction. */
 	private idle = 0
@@ -124,22 +150,17 @@ export class Simulation {
 			const had = this.base.length
 			this.base = keep(this.base)
 			this.base.fill(-1, had) // not measured yet
-			this.linkNext = new Int32Array(n)
-			this.linkHead = new Int32Array(buckets(n))
+			this.links.size(n)
 			this.mid = new Float64Array(n * 2)
-			this.midCell = new Int32Array(n * 2)
 		}
-		if (this.next.length < g.nodeCapacity) {
+		if (this.rad.length < g.nodeCapacity) {
 			this.gridStale = true
 			this.warm = new Uint8Array(g.nodeCapacity)
 			const cold = new Float32Array(g.nodeCapacity) // new nodes are warm
 			cold.set(this.cold)
 			this.cold = cold
-			this.next = new Int32Array(g.nodeCapacity)
-			this.cx = new Int32Array(g.nodeCapacity)
-			this.cy = new Int32Array(g.nodeCapacity)
 			this.rad = new Float64Array(g.nodeCapacity)
-			this.head = new Int32Array(buckets(g.nodeCapacity)).fill(-1) // no grid yet: nothing near
+			this.grid.size(g.nodeCapacity) // no grid yet: nothing near
 		}
 		if (this.topoVersion !== g.topology) {
 			this.topoVersion = g.topology
@@ -210,7 +231,7 @@ export class Simulation {
 					else if (warm[b] === h && !warm[a]) warm[a] = h + 1
 				}
 		// and what lies near, linked or not: through the grid, as last binned
-		const { head, next, cx: ncx, cy: ncy } = this
+		const { grid } = this
 		const span = Math.ceil(HEAT / CELL)
 		const H2 = HEAT * HEAT
 		for (const i of seeds) {
@@ -218,8 +239,8 @@ export class Simulation {
 			const cy = cell(g.y[i])
 			for (let gx = cx - span; gx <= cx + span; gx++)
 				for (let gy = cy - span; gy <= cy + span; gy++)
-					for (let j = head[hash(gx, gy, head.length - 1)]; j !== -1; j = next[j])
-						if (j < g.nodeEnd && ncx[j] === gx && ncy[j] === gy) {
+					for (let j = grid.first(gx, gy); j !== -1; j = grid.next[j])
+						if (j < g.nodeEnd && grid.in(j, gx, gy)) {
 							const dx = g.x[j] - g.x[i]
 							const dy = g.y[j] - g.y[i]
 							if (dx * dx + dy * dy < H2) warm[j] = 1
@@ -361,7 +382,8 @@ export class Simulation {
 		const R2 = R * R
 		const near = Math.min(R, NEAR)
 		const span = Math.ceil(R / CELL)
-		const { head, next, cx: ncx, cy: ncy, rad } = this
+		const { grid, rad } = this
+		const { next } = grid
 		for (let i = 0; i < g.nodeEnd; i++) {
 			if (!(flags[i] & F.Alive) || flags[i] & F.Pinned || degree[i] === 0 || cold[i] > EXHAUST) continue
 			const xi = x[i]
@@ -374,10 +396,9 @@ export class Simulation {
 			let felt = 0
 			scan: for (let gx = cx - span; gx <= cx + span; gx++)
 				for (let gy = cy - span; gy <= cy + span; gy++)
-					for (let j = head[hash(gx, gy, head.length - 1)]; j !== -1; j = next[j]) {
+					for (let j = grid.first(gx, gy); j !== -1; j = next[j]) {
 						// a dragged unlinked node exerts no force, so it can approach anything freely
-						if (j === i || (flags[j] & F.Pinned && degree[j] === 0)) continue
-						if (ncx[j] !== gx || ncy[j] !== gy) continue // hash collision
+						if (j === i || (flags[j] & F.Pinned && degree[j] === 0) || !grid.in(j, gx, gy)) continue
 						let dx = xi - x[j]
 						let dy = yi - y[j]
 						let d2 = dx * dx + dy * dy
@@ -457,25 +478,19 @@ export class Simulation {
 	private buildGrid() {
 		const g = this.g
 		this.gridStale = false
-		this.head.fill(-1)
-		for (let i = 0; i < g.nodeEnd; i++) {
-			if (!g.alive(i)) continue
-			const cx = cell(g.x[i])
-			const cy = cell(g.y[i])
-			this.cx[i] = cx
-			this.cy[i] = cy
-			this.rad[i] = g.radius(i)
-			const h = hash(cx, cy, this.head.length - 1)
-			this.next[i] = this.head[h]
-			this.head[h] = i
-		}
+		this.grid.head.fill(-1)
+		for (let i = 0; i < g.nodeEnd; i++)
+			if (g.alive(i)) {
+				this.rad[i] = g.radius(i)
+				this.grid.add(i, g.x[i], g.y[i])
+			}
 	}
 
 	/** A link lying over an unlinked node bends away from it; the node stays put. */
 	private pushLinksOffFreeNodes(k: number) {
 		const g = this.g
 		const { x, y, vx, vy, flags, degree } = g
-		const { head, next, cx: ncx, cy: ncy, rad, cold } = this
+		const { grid, rad, cold } = this
 		for (let e = 0; e < g.linkEnd; e++) {
 			if (!g.linkAlive[e]) continue
 			const a = g.a[e]
@@ -496,10 +511,9 @@ export class Simulation {
 			let seen = 0
 			scan: for (let gx = x0; gx <= x1; gx++)
 				for (let gy = y0; gy <= y1; gy++)
-					for (let j = head[hash(gx, gy, head.length - 1)]; j !== -1; j = next[j]) {
+					for (let j = grid.first(gx, gy); j !== -1; j = grid.next[j]) {
 						if (++seen > CROWD * 4) break scan
-						if (degree[j] !== 0 || flags[j] & F.Pinned || j === a || j === b) continue
-						if (ncx[j] !== gx || ncy[j] !== gy) continue
+						if (degree[j] !== 0 || flags[j] & F.Pinned || j === a || j === b || !grid.in(j, gx, gy)) continue
 						const t = ((x[j] - ax) * lx + (y[j] - ay) * ly) / l2
 						if (t < 0.04 || t > 0.96) continue
 						const qx = x[j] - (ax + t * lx)
@@ -528,31 +542,23 @@ export class Simulation {
 	private spreadLinks(k: number, range: number) {
 		const g = this.g
 		const { x, y, vx, vy, flags } = g
-		const { linkHead, linkNext, mid, midCell, cold } = this
+		const { links, mid, cold } = this
 		const frozen = (e: number) => cold[g.a[e]] > EXHAUST && cold[g.b[e]] > EXHAUST
-		linkHead.fill(-1)
-		for (let e = 0; e < g.linkEnd; e++) {
-			if (!g.linkAlive[e]) continue
-			const mx = (x[g.a[e]] + x[g.b[e]]) * 0.5
-			const my = (y[g.a[e]] + y[g.b[e]]) * 0.5
-			mid[e * 2] = mx
-			mid[e * 2 + 1] = my
-			const cx = cell(mx)
-			const cy = cell(my)
-			midCell[e * 2] = cx
-			midCell[e * 2 + 1] = cy
-			const h = hash(cx, cy, linkHead.length - 1)
-			linkNext[e] = linkHead[h]
-			linkHead[h] = e
-		}
+		links.head.fill(-1)
+		for (let e = 0; e < g.linkEnd; e++)
+			if (g.linkAlive[e]) {
+				mid[e * 2] = (x[g.a[e]] + x[g.b[e]]) * 0.5
+				mid[e * 2 + 1] = (y[g.a[e]] + y[g.b[e]]) * 0.5
+				links.add(e, mid[e * 2], mid[e * 2 + 1])
+			}
 		const R2 = range * range
 		const span = Math.ceil(range / CELL)
 		for (let e = 0; e < g.linkEnd; e++) {
 			if (!g.linkAlive[e] || frozen(e)) continue // a frozen pair moves nothing; a mixed one is met from its warm side
 			const mx = mid[e * 2]
 			const my = mid[e * 2 + 1]
-			const cx = midCell[e * 2]
-			const cy = midCell[e * 2 + 1]
+			const cx = links.cx[e]
+			const cy = links.cy[e]
 			const a = g.a[e]
 			const b = g.b[e]
 			const fa = !(flags[a] & F.Pinned)
@@ -560,10 +566,9 @@ export class Simulation {
 			let felt = 0
 			scan: for (let gx = cx - span; gx <= cx + span; gx++)
 				for (let gy = cy - span; gy <= cy + span; gy++)
-					for (let o = linkHead[hash(gx, gy, linkHead.length - 1)]; o !== -1; o = linkNext[o]) {
+					for (let o = links.first(gx, gy); o !== -1; o = links.next[o]) {
 						// each pair once: from the lower warm link, or from the warm one if the other is frozen
-						if (o === e || (o < e && !frozen(o)) || midCell[o * 2] !== gx || midCell[o * 2 + 1] !== gy)
-							continue
+						if (o === e || (o < e && !frozen(o)) || !links.in(o, gx, gy)) continue
 						let dx = mx - mid[o * 2]
 						let dy = my - mid[o * 2 + 1]
 						let d2 = dx * dx + dy * dy
