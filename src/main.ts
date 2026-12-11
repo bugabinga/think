@@ -49,7 +49,6 @@ input.onFind = $("find-btn").onclick = () => finder.open()
 /* side cards: gestures, and physics tuning in development builds */
 const cards = new Cards(renderer.canvas)
 const help = $("help")
-cards.add(help)
 input.onHelp = $("help-btn").onclick = () => cards.toggle(help) && $("help-close").focus() // read on, or close
 $("help-close").onclick = () => {
 	cards.close()
@@ -58,7 +57,6 @@ $("help-close").onclick = () => {
 if (import.meta.env.DEV) {
 	const tune = h("div", { class: "card glass", hidden: true })
 	document.body.append(tune)
-	cards.add(tune)
 	tunePanel(tune, app)
 	$("help-btn").after(iconButton(TUNE, "Physics tuning", () => cards.toggle(tune), { class: "" }))
 }
@@ -167,6 +165,8 @@ function physicsUnseen() {
 const reduced = matchMedia("(prefers-reduced-motion: reduce)")
 function frame(t: number) {
 	requestAnimationFrame(frame)
+	// Moving between displays need not resize the viewport or wake a resting canvas.
+	if (renderer.dpr !== Math.min(devicePixelRatio || 1, 2)) renderer.resize()
 	const dt = Math.min(0.05, (t - last) / 1000)
 	last = t
 	if (app.awake) {

@@ -3,10 +3,14 @@ import type { Doc, LinkRec, NodeRec } from "./doc"
 /** Changed tuples are literals; unchanged runs refer to the adjacent snapshot. */
 type Rows<T> = (T | { from: number; count: number })[]
 
-const same = (a: readonly unknown[], b: readonly unknown[]) =>
-	a.length === b.length && a.every((v, i) => v === b[i])
+function same(a: readonly unknown[], b: readonly unknown[]) {
+	if (a.length !== b.length) return false
+	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+	return true
+}
 
 function encode<T extends NodeRec | LinkRec>(rows: T[], source: T[]): Rows<T> {
+	if (rows === source) return rows.length ? [{ from: 0, count: rows.length }] : []
 	// Match the suffix from the end too: inserting or deleting one row need not retain the rest.
 	let tail = rows.length
 	const shift = source.length - rows.length
@@ -76,6 +80,26 @@ export class History<D extends Doc = Doc> {
 	private displaced?: Stack<D> // a cancelled push must restore the redo branch it displaced
 	/** Steps ever recorded: tells whether an edit recorded one. */
 	pushes = 0
+
+	/** UI may inspect or clear history, but does not own the recorded tuples. */
+	status() {
+		const stack = this
+		return {
+			get pushes() {
+				return stack.pushes
+			},
+			get depth() {
+				return stack.depth
+			},
+			get canUndo() {
+				return stack.canUndo
+			},
+			get canRedo() {
+				return stack.canRedo
+			},
+			clear: () => stack.clear(),
+		}
+	}
 
 	push(before: D) {
 		this.pushes++

@@ -35,9 +35,9 @@ const KEPT_FLAGS = F.UserColor | F.Linked
 
 const round = (v: number) => Math.round(v * 10) / 10
 
-export function toDoc(g: Graph, view?: View): Doc {
+/** Fresh document rows unless history supplies its own link rows for this exact topology. */
+export function toDoc(g: Graph, view?: View, links?: LinkRec[]): Doc {
 	const nodes: NodeRec[] = []
-	const links: LinkRec[] = []
 	for (let i = 0; i < g.nodeEnd; i++) {
 		if (!g.alive(i)) continue
 		const r: NodeRec = [i, round(g.x[i]), round(g.y[i]), g.color[i], g.flags[i] & KEPT_FLAGS]
@@ -46,7 +46,10 @@ export function toDoc(g: Graph, view?: View): Doc {
 		if (g.note[i]) r[7] = g.note[i]
 		nodes.push(r)
 	}
-	for (let e = 0; e < g.linkEnd; e++) if (g.linkAlive[e]) links.push([g.a[e], g.b[e], g.type[e] as Link])
+	if (!links) {
+		links = []
+		for (let e = 0; e < g.linkEnd; e++) if (g.linkAlive[e]) links.push([g.a[e], g.b[e], g.type[e] as Link])
+	}
 	return view ? { v: 1, nodes, links, view: { ...view } } : { v: 1, nodes, links }
 }
 

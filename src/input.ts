@@ -84,7 +84,12 @@ export class Input {
 
 	private hitNode(x: number, y: number, slop: number) {
 		const g = this.app.g
-		for (let i = g.nodeEnd - 1; i >= 0; i--) if (g.alive(i) && toNode(g, i, x, y) <= slop) return i
+		for (let i = g.nodeEnd - 1; i >= 0; i--) {
+			if (!g.alive(i)) continue
+			const r = g.radius(i),
+				dx = x - g.x[i]
+			if (Math.abs(dx) <= r + slop && Math.hypot(dx, y - g.y[i]) - r <= slop) return i
+		}
 		return -1
 	}
 

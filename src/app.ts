@@ -10,6 +10,9 @@ export type Fx =
 	| { k: "ring"; i: number; t0: number; d: number }
 	| { k: "link"; a: number; b: number; t0: number; d: number }
 
+/** Effect of a notification on ordinary relation ink; other listeners still see every edit. */
+type InkChange = "geometry" | "selection" | "overlay"
+
 export const now = () => performance.now()
 
 /** At most `max` UTF-16 units, never ending in half a surrogate pair. */
@@ -23,7 +26,10 @@ const clip = (s: string, max: number) =>
 export class App {
 	readonly g = new Graph()
 	readonly sim: Simulation
-	readonly history = new History<Snapshot>()
+	readonly #steps = new History<Snapshot>()
+	readonly history = this.#steps.status()
+	#linkRevision = -1
+	#links?: Doc["links"]
 	readonly cfg: Config
 	readonly selNodes = new Set<number>()
 	readonly selLinks = new Set<number>()
@@ -58,7 +64,7 @@ export class App {
 	/** Only the view moved since the last save: kept with the next one. */
 	viewMoved = false
 
-	private listeners = new Set<() => void>()
+	private listeners = new Set<(change: InkChange) => void>()
 	private editKey = ""
 	/** Which canvas is shown (see Snapshot). */
 	private canvas = 0
@@ -88,16 +94,16 @@ export class App {
 	}
 
 	/** Listeners run after every change: of content, selection or view. Returns a way to stop listening. */
-	listen(f: () => void) {
+	listen(f: (change: InkChange) => void) {
 		this.listeners.add(f)
 		return () => this.listeners.delete(f)
 	}
 
 	/** Notifies listeners; `content` false for a change that needs no saving (selection, theme, a load). */
-	emit(content = true) {
+	emit(content = true, change: InkChange = "geometry") {
 		this.dirty = true
 		if (content) this.unsaved = true
-		for (const f of this.listeners) f()
+		for (const f of this.listeners) f(change)
 	}
 
 	/** The view moved: a frame, and the view goes with the next save. The user's own move ends following. */
@@ -137,7 +143,7 @@ export class App {
 
 	/** Cancels the gesture that recorded the last undo step: everything goes back, nothing to redo. */
 	revert() {
-		const d = this.history.drop()
+		const d = this.#steps.drop()
 		if (d) this.restore(d)
 	}
 
@@ -153,7 +159,7 @@ export class App {
 	commit(coalesce = "") {
 		if (coalesce && coalesce === this.editKey) return
 		this.editKey = coalesce
-		this.history.push(this.snapshot())
+		this.#steps.push(this.#snapshot())
 	}
 
 	/**
@@ -162,6 +168,7 @@ export class App {
 	 * so selected links are dropped. The caller emits.
 	 */
 	replace(doc: Doc, keep = false) {
+		this.#links = undefined
 		load(this.g, doc)
 		this.sim.freeze() // a loaded layout stays as it was: only what changes later moves
 		if (doc.view && !keep) Object.assign(this.view, doc.view)
@@ -184,11 +191,14 @@ export class App {
 
 	/** Records `doc`, another canvas, as the oldest undo step. */
 	base(doc: Doc) {
-		this.history.base({ ...doc, canvas: ++canvases, warm: [] })
+		this.#steps.base({ ...structuredClone(doc), canvas: ++canvases, warm: [] })
 	}
 
-	private snapshot(): Snapshot {
-		return { ...toDoc(this.g, this.view), canvas: this.canvas, warm: this.awake ? this.sim.warmIds() : [] }
+	#snapshot(): Snapshot {
+		const doc = toDoc(this.g, this.view, this.#linkRevision === this.g.topology ? this.#links : undefined)
+		this.#linkRevision = this.g.topology
+		this.#links = doc.links
+		return { ...doc, canvas: this.canvas, warm: this.awake ? this.sim.warmIds() : [] }
 	}
 
 	/**
@@ -215,13 +225,13 @@ export class App {
 
 	undo() {
 		if (this.dragging) return
-		const d = this.history.undo(this.snapshot())
+		const d = this.#steps.undo(this.#snapshot())
 		if (d) this.restore(d)
 	}
 
 	redo() {
 		if (this.dragging) return
-		const d = this.history.redo(this.snapshot())
+		const d = this.#steps.redo(this.#snapshot())
 		if (d) this.restore(d)
 	}
 
@@ -300,9 +310,12 @@ export class App {
 		if (record) this.commit()
 		for (const i of this.selNodes)
 			this.fx.push({ k: "poof", x: g.x[i], y: g.y[i], c: g.color[i], t0: now(), d: 380 })
-		const around = neighbours(g, this.selNodes) // what was linked to it closes the gap
-		for (const e of this.selLinks) around.push(g.a[e], g.b[e])
-		for (const e of this.selLinks) g.removeLink(e)
+		const around: number[] = [] // surviving neighbours close the gap
+		for (const i of this.selNodes) for (const j of g.neighbours(i)) around.push(j)
+		for (const e of this.selLinks) {
+			around.push(g.a[e], g.b[e])
+			g.removeLink(e)
+		}
 		g.removeNodes(this.selNodes)
 		this.hoverLink = this.hoverNode = -1 // it may be gone, its slot free for the next one made
 		this.selNodes.clear()
@@ -319,7 +332,7 @@ export class App {
 			this.g.color[i] = c
 			this.g.flags[i] |= F.UserColor
 		}
-		this.emit()
+		this.emit(true, "overlay")
 	}
 
 	setType(t: Link) {
@@ -343,22 +356,21 @@ export class App {
 
 	setTitle(i: number, title: string) {
 		const t = clip(title.trim(), LIMITS.title).trimEnd() // spaces around a name are typos; the field keeps them while typing
-		if (this.g.title[i] === t) return
-		this.commit(`title:${i}`)
-		const radius = this.g.radius(i)
-		this.g.title[i] = t
-		if (this.g.radius(i) !== radius) this.wake([i])
-		this.emit()
+		this.setNodeLabel(i, "title", t)
 	}
 
 	setIcon(i: number, icon: string) {
-		const ic = icon.length <= LIMITS.icon ? icon : ""
-		if (this.g.icon[i] === ic) return
-		this.commit()
+		this.setNodeLabel(i, "icon", icon.length <= LIMITS.icon ? icon : "")
+	}
+
+	private setNodeLabel(i: number, field: "title" | "icon", value: string) {
+		if (this.g[field][i] === value) return
+		this.commit(field === "title" ? `title:${i}` : "")
 		const radius = this.g.radius(i)
-		this.g.icon[i] = ic
-		if (this.g.radius(i) !== radius) this.wake([i])
-		this.emit()
+		this.g[field][i] = value
+		const resized = this.g.radius(i) !== radius
+		if (resized) this.wake([i])
+		this.emit(true, resized ? "geometry" : "overlay")
 	}
 
 	setNote(i: number, note: string) {
@@ -366,7 +378,7 @@ export class App {
 		if (this.g.note[i] === n) return
 		this.commit(`note:${i}`)
 		this.g.note[i] = n
-		this.emit()
+		this.emit(true, "overlay")
 	}
 
 	select(nodes: Iterable<number>, links: Iterable<number> = []) {
@@ -375,7 +387,7 @@ export class App {
 		this.selLinks.clear()
 		for (const i of nodes) this.selNodes.add(i)
 		for (const e of links) this.selLinks.add(e)
-		this.emit(false)
+		this.emit(false, "selection")
 	}
 
 	/** Adds node `i` to the selection, last: a placed node stays in it (the keyboard's Shift+arrows). */
@@ -383,19 +395,19 @@ export class App {
 		this.seal()
 		this.selNodes.delete(i)
 		this.selNodes.add(i)
-		this.emit(false)
+		this.emit(false, "overlay")
 	}
 
 	toggleNode(i: number) {
 		this.seal()
 		if (!this.selNodes.delete(i)) this.selNodes.add(i)
-		this.emit(false)
+		this.emit(false, "overlay")
 	}
 
 	toggleLink(e: number) {
 		this.seal()
 		if (!this.selLinks.delete(e)) this.selLinks.add(e)
-		this.emit(false)
+		this.emit(false, "selection")
 	}
 
 	get empty() {
@@ -415,16 +427,4 @@ let canvases = 0
 interface Snapshot extends Doc {
 	canvas: number
 	warm: number[]
-}
-
-/** The nodes linked to any of `nodes`. */
-function neighbours(g: Graph, nodes: Iterable<number>) {
-	const set = new Set(nodes)
-	const out: number[] = []
-	for (let e = 0; e < g.linkEnd; e++)
-		if (g.linkAlive[e]) {
-			if (set.has(g.a[e])) out.push(g.b[e])
-			if (set.has(g.b[e])) out.push(g.a[e])
-		}
-	return out
 }

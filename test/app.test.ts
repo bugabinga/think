@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { App } from "../src/app"
 import { type Doc, LIMITS, parseDoc, toDoc } from "../src/core/doc"
+import { Link } from "../src/core/graph"
 import { generate } from "./gen"
 
 const app = () => new App()
@@ -178,6 +179,56 @@ describe("app", () => {
 		a.select([n])
 		a.deleteSelection()
 		expect(a.hoverLink).toBe(-1)
+	})
+	it("history captures current node rows and current links after a slot is reused, retyped or flipped", () => {
+		const a = app()
+		for (let i = 0; i < 3; i++) a.g.addNode(i, 0)
+		const e = a.g.addLink(0, 1)
+		a.setNote(0, "first")
+		a.g.x[0] = 12.5
+		a.setTitle(0, "moved")
+		a.g.removeLink(e)
+		a.g.addLink(2, 0)
+		a.setNote(0, "recycled")
+		a.g.setType(e, Link.Depends)
+		a.setTitle(0, "typed")
+		a.g.flip(e)
+		a.setNote(0, "flipped")
+		const links = () => a.doc().links
+		a.undo()
+		expect(links()).toEqual([[0, 2, Link.Depends]])
+		a.undo()
+		expect(links()).toEqual([[2, 0, Link.Depends]])
+		a.undo()
+		expect(links()).toEqual([[2, 0, Link.Group]])
+		a.undo()
+		expect(links()).toEqual([[0, 1, Link.Group]])
+		expect([a.g.x[0], a.g.note[0], a.g.title[0]]).toEqual([12.5, "first", ""])
+	})
+	it("load inputs, public documents and the oldest undo step own separate rows", () => {
+		const a = app()
+		const d: Doc = {
+			v: 1,
+			nodes: [
+				[0, 0, 0, 0, 0],
+				[1, 0, 0, 0, 0],
+			],
+			links: [[0, 1, Link.Group]],
+		}
+		a.base(d)
+		d.links[0][2] = Link.Depends
+		a.replace(d)
+		a.setNote(0, "saved")
+		d.links.length = 0
+		a.doc().links[0][2] = Link.Loose
+		a.setTitle(0, "second step")
+		a.undo()
+		expect(a.doc().links).toEqual([[0, 1, Link.Depends]])
+		a.undo()
+		a.undo()
+		expect(a.doc().links).toEqual([[0, 1, Link.Group]])
+		a.redo()
+		expect(a.doc().links).toEqual([[0, 1, Link.Depends]])
 	})
 	it("a title edit after another tab's document arrives is its own step", () => {
 		const a = app()

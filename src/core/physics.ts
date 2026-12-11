@@ -152,6 +152,10 @@ export class Simulation {
 	}
 
 	private stepCount = 0
+	/** Includes steps taken out of sight under reduced motion. */
+	get layoutVersion() {
+		return this.stepCount
+	}
 	/** Seconds since the last interaction. */
 	private idle = 0
 	/** Places at the last settle sample, and when it was taken (idle time; -1: none since the last stir). */
