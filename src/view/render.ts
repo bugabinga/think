@@ -1,6 +1,7 @@
 import { type App, now } from "../app"
 import { F, Link, NODE_SIZE } from "../core/graph"
 import { drawIcon } from "../icons"
+import { BORN } from "../timing"
 import { drawClouds } from "./clouds"
 import { inkOn, mix, type Palette, rgb } from "./theme"
 
@@ -9,7 +10,6 @@ const ICON = 22
 const PAD = 16
 const MAX_HALF = 150
 /** Pop-in duration of a new node, ms. */
-const BORN = 380
 const reduceMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")
 const graphemes = new Intl.Segmenter()
 

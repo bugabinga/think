@@ -1,12 +1,11 @@
 import type { App } from "./app"
 import type { Doc } from "./core/doc"
+import { io } from "./io"
 import { loadLocal, type Stored, saveLocal } from "./store"
+import { SAVE_DELAY, STORE_PATIENCE, VIEW_SAVE_EVERY } from "./timing"
 
 import { $, h, phone } from "./ui/dom"
 import { toast } from "./ui/toast"
-
-/** How long (ms) the saved canvas may take to load before the store counts as stuck. */
-const PATIENCE = 3000
 
 const EMPTY: Doc = { v: 1, nodes: [], links: [] }
 /** Whether the URL carries a shared canvas: inline (#c=) or stored by the server (#s=). */
@@ -15,7 +14,7 @@ const isShareLink = (hash: string) => /^#[cs]=/.test(hash)
 const sameContent = (a: Doc, b: Doc) =>
 	JSON.stringify([a.nodes, a.links]) === JSON.stringify([b.nodes, b.links])
 /** Sharing needs compression: loaded only when a link is made or opened. */
-const sharing = () => import("./share")
+const sharing = () => io(import("./share"))
 
 /**
  * Where the canvas comes from and goes to. Your own canvas lives in IndexedDB; a share link in the URL
@@ -35,12 +34,20 @@ export function startSession(app: App) {
 	// other tabs of this canvas: each save is announced, and a tab with nothing unsaved follows it
 	const tabs = new BroadcastChannel("think")
 	let unkept = false
+	// saves heard from other tabs, and how many of them this tab's canvas has caught up with
+	let heard = 0
+	let upTo = 0
 	const save = async () => {
 		if (!writable || viewing || !(app.unsaved || app.viewMoved)) return
+		if (!app.unsaved && heard > upTo) return // only a view, on a canvas another tab saved anew: follow first
 		const content = app.unsaved
 		app.unsaved = app.viewMoved = false
 		// other tabs follow content; a view of this tab's own is nothing for them to reload
-		if (await saveLocal(app.doc())) return content && tabs.postMessage("saved")
+		const at = heard
+		if (await saveLocal(app.doc())) {
+			upTo = Math.max(upTo, at) // written over them
+			return content && tabs.postMessage("saved")
+		}
 		app.unsaved ||= content // tried again by the next save: leaving the page, or the next change
 		if (unkept) return // said once: every later save fails the same way
 		unkept = true
@@ -58,7 +65,9 @@ export function startSession(app: App) {
 		}
 		if (busy()) return
 		const run = latest // not a step of its own: a share link opening meanwhile must not be cancelled
+		const at = heard
 		const { doc } = await load()
+		if (run === latest) upTo = Math.max(upTo, at)
 		if (!doc || run !== latest || busy() || sameContent(doc, app.doc())) return
 		// keeps this tab's view and selection; the layout stays as saved, for the other tab to settle:
 		// settling here too would save, and the two tabs would follow each other forever
@@ -67,7 +76,11 @@ export function startSession(app: App) {
 		app.history.clear()
 		app.emit(false)
 	}
-	tabs.onmessage = follow
+	tabs.onmessage = () => {
+		heard++
+		io(follow())
+		dispatchEvent(new Event("think:heard")) // another tab's save, taken up: for whoever waits on it
+	}
 	let warned = false
 	let unwarn = () => {}
 	const show = (doc: Doc, shared: boolean) => {
@@ -88,7 +101,7 @@ export function startSession(app: App) {
 	const load = () =>
 		Promise.race([
 			loadLocal(),
-			new Promise<Stored>((done) => setTimeout(done, PATIENCE, { doc: null, problem: "stuck" })),
+			new Promise<Stored>((done) => setTimeout(done, STORE_PATIENCE, { doc: null, problem: "stuck" })),
 		])
 	const stuck = () =>
 		toast("Your saved canvas is not answering. Reload to try again; changes here are not saved.", [
@@ -117,7 +130,7 @@ export function startSession(app: App) {
 		const run = ++latest
 		let doc: Doc | null
 		try {
-			doc = await (await sharing()).readShareLink(location.hash)
+			doc = await io(sharing().then((m) => m.readShareLink(location.hash)))
 		} catch {
 			// not now, not never: the link stays, to try again
 			if (run === latest) toast("The shared canvas could not be loaded just now. Reload to try again.")
@@ -187,14 +200,14 @@ export function startSession(app: App) {
 	}
 	$("share").onclick = () => {
 		const doc = app.doc()
-		copy(sharing().then((m) => m.shareLink(doc)))
+		io(copy(io(sharing().then((m) => m.shareLink(doc)))))
 	}
 
 	let saveTimer = 0
 	app.listen(() => {
 		if (missed && !app.dragging) follow()
 		clearTimeout(saveTimer)
-		saveTimer = window.setTimeout(save, 400)
+		saveTimer = window.setTimeout(save, SAVE_DELAY)
 		// the first change to a shared canvas: say where it goes
 		if (viewing && !warned && app.history.canUndo) {
 			warned = true
@@ -202,13 +215,19 @@ export function startSession(app: App) {
 		}
 	})
 	// a view moved and left alone is saved too
-	setInterval(() => app.viewMoved && !app.dragging && save(), 1500)
+	setInterval(() => app.viewMoved && !app.dragging && save(), VIEW_SAVE_EVERY)
 	addEventListener("pagehide", save)
 	document.addEventListener("visibilitychange", () => document.hidden && save())
 	addEventListener("hashchange", followHash)
 
 	return {
 		save,
+		/** The layout came to rest: saved, unless another tab's newer save is on its way here. */
+		settled() {
+			if (heard > upTo && !app.unsaved) return
+			app.unsaved = true
+			save()
+		},
 		async start() {
 			const run = ++latest
 			const stored = await load()

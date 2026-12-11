@@ -1,7 +1,7 @@
 import type { App } from "../app"
 import { LIMITS } from "../core/doc"
 import { drawIcon, type IconSource, SOURCES } from "../icons"
-import { DOUBLE_TAP } from "../input"
+import { DOUBLE_TAP } from "../timing"
 import { coarse, h, phone, svg } from "./dom"
 import { CLOSE, SMILE } from "./icons"
 import { markdown } from "./markdown"

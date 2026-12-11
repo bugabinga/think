@@ -1,6 +1,6 @@
 import { type App, now } from "../app"
 import { LIMITS } from "../core/doc"
-import { DOUBLE_TAP } from "../input"
+import { DOUBLE_TAP } from "../timing"
 import type { Renderer } from "../view/render"
 import { coarse, h } from "./dom"
 

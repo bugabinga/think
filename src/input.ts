@@ -4,14 +4,13 @@ import { gap, segmentsMeet, toNode, toSegment } from "./core/geometry"
 import { F } from "./core/graph"
 import { type KeyHost, keyCommand } from "./keys"
 import { speed, type Trail } from "./speed"
+import { DOUBLE_TAP, LONG_PRESS } from "./timing"
 import { deleteSelected, toast, undoable } from "./ui/toast"
 import type { Renderer } from "./view/render"
 
-const LONG_PRESS = 430
 /** Drag starts once the pointer moved this far (px): mouse, touch. */
 const SLOP = [4, 9]
 /** Most ms between the taps of a double tap. */
-export const DOUBLE_TAP = 400
 const TRASH_R = 64
 
 interface Press {

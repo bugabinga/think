@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test"
-import { at, drag, link, open, place, ready, settle, state, tick } from "./helpers"
+import { DOUBLE_TAP } from "../src/timing"
+import { at, drag, FRAME, link, open, place, ready, settle, state, tick } from "./helpers"
 
 test.beforeEach(async ({ page }) => {
 	const errors = await open(page)
@@ -133,7 +134,7 @@ test("Escape closes the sheet for good: selecting another node later does not br
 	await expect(page.locator("#sheet")).toBeHidden()
 	const pb = await at(page, b)
 	await page.mouse.click(pb.x, pb.y)
-	await tick(page, 500)
+	await tick(page, DOUBLE_TAP)
 	await expect(page.locator("#sheet")).toBeHidden()
 })
 
@@ -153,7 +154,7 @@ test("dragging a node near another previews, then links on drop, inheriting colo
 	await page.mouse.down()
 	for (let k = 1; k <= 15; k++) {
 		await page.mouse.move(pb.x + ((pa.x - 70 - pb.x) * k) / 15, pb.y + ((pa.y - pb.y) * k) / 15)
-		await tick(page, 16)
+		await tick(page, FRAME)
 	}
 	expect(await page.evaluate(() => window.think.app.candidate)).toBe(a)
 	await page.mouse.up()
@@ -179,12 +180,12 @@ async function star(page: import("@playwright/test").Page) {
 test("a drag under 3000 px/s pulls linked nodes along; a faster yank tears the links", async ({ page }) => {
 	const hub = await star(page)
 	const p = await at(page, hub)
-	await drag(page, p, { x: p.x - 400, y: p.y }, 20, 16) // at most 1250 px/s
+	await drag(page, p, { x: p.x - 400, y: p.y }, 20, FRAME) // at most 1250 px/s
 	await settle(page)
 	expect((await state(page)).links).toHaveLength(3)
 	const q = await at(page, hub)
-	await drag(page, q, { x: q.x + 800, y: q.y + 200 }, 4, 16) // well over 3000 px/s
-	await tick(page, 300)
+	await drag(page, q, { x: q.x + 800, y: q.y + 200 }, 4, FRAME) // well over 3000 px/s
+	await tick(page, FRAME)
 	expect((await state(page)).links).toHaveLength(0)
 	await expect(page.locator("#toast")).toContainText("Tore 3 links") // said, with a way back
 	await page.locator("#toast .act").click()
@@ -220,7 +221,7 @@ test("a double click on the selected node opens it", async ({ page }) => {
 	const [a] = await place(page, [[500, 300]])
 	await page.keyboard.type("Alpha")
 	await page.keyboard.press("Enter")
-	await tick(page, 600)
+	await tick(page, DOUBLE_TAP) // the click that placed it is long past
 	const p = await at(page, a)
 	await page.mouse.dblclick(p.x, p.y)
 	await expect(page.locator("#sheet")).toBeVisible()
@@ -232,10 +233,10 @@ test("an unlinked node dropped on the bin is deleted; linked nodes get no bin", 
 	await page.mouse.move(p.x, p.y)
 	await page.mouse.down()
 	await page.mouse.move(p.x + 20, p.y + 20, { steps: 3 })
-	await tick(page, 50)
+	await tick(page, FRAME)
 	await expect(page.locator("#trash")).toHaveClass(/show/)
 	await page.mouse.move(600, 800 - 64, { steps: 8 })
-	await tick(page, 50)
+	await tick(page, FRAME)
 	await expect(page.locator("#trash")).toHaveClass(/hot/)
 	await page.mouse.up()
 	expect((await state(page)).nodes).toHaveLength(0)
@@ -337,7 +338,7 @@ test("the canvas survives a reload", async ({ page }) => {
 	await settle(page)
 	const before = await state(page)
 	await page.evaluate(() => dispatchEvent(new Event("pagehide")))
-	await tick(page, 200)
+	await tick(page, FRAME)
 	await page.reload()
 	await ready(page)
 	expect((await state(page)).nodes).toHaveLength(2)
@@ -364,7 +365,7 @@ test("a node linked through a neighbour holds still to be linked to", async ({ p
 	let held: { x: number; y: number } | null = null
 	for (let k = 1; k <= 25; k++) {
 		await m.move(from.x + ((to.x - from.x) * k) / 25, from.y + ((to.y - 75 - from.y) * k) / 25)
-		await tick(page, 16)
+		await tick(page, FRAME)
 		const p = await at(page, b)
 		if (held) expect(Math.hypot(p.x - held.x, p.y - held.y)).toBeLessThan(1)
 		else if (await page.evaluate((b) => window.think.app.g.flags[b] & 16, b)) held = p // F.Held
@@ -382,19 +383,19 @@ test("when everything is off screen, a button (or Home) brings it back", async (
 		app.view.x += 5000
 		app.dirty = true
 	})
-	await tick(page, 16)
+	await tick(page, FRAME)
 	await expect(page.locator("#fit")).toBeVisible()
 	await page.locator("#fit").click()
-	await tick(page, 16)
+	await tick(page, FRAME)
 	await expect(page.locator("#fit")).toBeHidden()
 	await page.evaluate(() => {
 		window.think.app.view.y -= 5000
 		window.think.app.dirty = true
 	})
-	await tick(page, 16)
+	await tick(page, FRAME)
 	await expect(page.locator("#fit")).toBeVisible()
 	await page.keyboard.press("Home")
-	await tick(page, 16)
+	await tick(page, FRAME)
 	await expect(page.locator("#fit")).toBeHidden()
 })
 
@@ -406,12 +407,12 @@ test("zoomed so far out that the canvas is a speck, the button brings it back", 
 	await page.mouse.move(650, 400)
 	for (let k = 0; k < 40 && (await page.evaluate(() => window.think.app.view.z)) > 0.1; k++) {
 		await page.mouse.wheel(0, 400)
-		await tick(page, 16)
+		await tick(page, FRAME)
 	}
 	expect(await page.evaluate(() => window.think.app.view.z)).toBeLessThanOrEqual(0.3)
 	await expect(page.locator("#fit")).toBeVisible()
 	await page.locator("#fit").click()
-	await tick(page, 16)
+	await tick(page, FRAME)
 	await expect(page.locator("#fit")).toBeHidden()
 	// an empty canvas far out has nothing to bring back
 	await page.evaluate(() => {
@@ -420,7 +421,7 @@ test("zoomed so far out that the canvas is a speck, the button brings it back", 
 	})
 	await page.keyboard.press("Control+a")
 	await page.keyboard.press("Delete")
-	await tick(page, 100)
+	await tick(page, FRAME)
 	await expect(page.locator("#fit")).toBeHidden()
 })
 

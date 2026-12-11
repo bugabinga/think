@@ -5,7 +5,9 @@ import type { View } from "./core/doc"
 import { STEP } from "./core/physics"
 import { whenIconsLoad } from "./icons"
 import { Input } from "./input"
+import { io, quiet } from "./io"
 import { startSession } from "./session"
+import { FONT_PATIENCE } from "./timing"
 import { Cards } from "./ui/cards"
 import { $, h, iconButton, svg } from "./ui/dom"
 import { Finder } from "./ui/find"
@@ -14,7 +16,7 @@ import { Namer } from "./ui/namer"
 import { renderPanel } from "./ui/panel"
 import { Sheet } from "./ui/sheet"
 import { loadTuning, tunePanel } from "./ui/tune"
-import { measure, Renderer } from "./view/render"
+import { FONT, measure, Renderer } from "./view/render"
 import { onThemeChange, palette } from "./view/theme"
 
 const app = new App(measure, import.meta.env.DEV ? loadTuning() : {})
@@ -28,7 +30,7 @@ const undoBtn = $<HTMLButtonElement>("undo")
 const redoBtn = $<HTMLButtonElement>("redo")
 const fitBtn = $<HTMLButtonElement>("fit")
 // expose for end-to-end tests and debugging
-Object.assign(window, { think: { app, renderer } })
+Object.assign(window, { think: { app, renderer, quiet } }) // for tests, and the curious
 
 for (const [id, glyph] of [
 	["undo", UNDO],
@@ -132,8 +134,14 @@ onThemeChange(() => {
 	renderer.setPalette(palette())
 	app.emit(false)
 })
-// a title in a script whose font subset arrives later was measured in a fallback font
+// a title in a script whose font subset arrives later was measured in a fallback font; the browser also
+// says "done" again for faces long loaded, as text is typed: nothing new then, nothing to measure
+const loadedFaces = () => [...document.fonts].filter((f) => f.status === "loaded").length
+let faces = loadedFaces()
 document.fonts.addEventListener("loadingdone", () => {
+	const now = loadedFaces()
+	if (now === faces) return
+	faces = now
 	renderer.remeasure()
 	const wider = app.refit()
 	if (wider.length) app.wake(wider) // they may now overlap: only around them
@@ -190,8 +198,7 @@ function frame(t: number) {
 			app.sim.freeze()
 			app.g.vx.fill(0)
 			app.g.vy.fill(0)
-			app.unsaved = true // the layout settled somewhere new
-			session.save()
+			session.settled() // somewhere new
 		}
 	}
 	if (renderer.animating) app.dirty = true
@@ -205,7 +212,7 @@ function frame(t: number) {
 
 const session = startSession(app)
 requestAnimationFrame(frame)
-// titles are measured in the font they are drawn in; one that is stuck loading is not waited for
-Promise.race([document.fonts.ready, new Promise((done) => setTimeout(done, 1500))]).then(() =>
-	session.start(),
-)
+// titles are measured in the font they are drawn in: loaded first (a stylesheet loads a face only once
+// a page draws with it), and not waited for if stuck
+const font = io(Promise.all([document.fonts.load(FONT), document.fonts.ready]))
+Promise.race([font, new Promise((done) => setTimeout(done, FONT_PATIENCE))]).then(() => session.start())

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test"
-import { at, link, open, place, poll, ready, settle, state, tick } from "./helpers"
+import { SAVE_DELAY, STORE_PATIENCE, VIEW_SAVE_EVERY } from "../src/timing"
+import { at, FRAME, link, open, place, ready, saved, settle, state, tick } from "./helpers"
 
 let errors: string[]
 test.beforeEach(async ({ page }) => {
@@ -75,7 +76,7 @@ test("the sheet edits title, icon and notes; titles widen the node", async ({ pa
 	expect(await md.locator("script").count()).toBe(0)
 	expect(await md.locator("[onerror]").count()).toBe(0)
 	expect(await md.locator('a[href^="javascript"]').count()).toBe(0)
-	await tick(page, 200)
+	await tick(page, FRAME)
 	expect(await page.evaluate(() => (window as unknown as { pwned?: number }).pwned)).toBeUndefined()
 
 	await page.keyboard.press("Escape")
@@ -106,7 +107,8 @@ test("a share link opens the canvas without touching your own, until you keep it
 	await expect(page.locator("#banner")).toBeVisible()
 	expect((await state(page)).nodes).toHaveLength(2)
 	await page.getByRole("button", { name: "Back to mine" }).click()
-	await poll(page, async () => (await state(page)).nodes.length).toBe(3)
+	await tick(page, FRAME)
+	expect((await state(page)).nodes).toHaveLength(3)
 	expect(page.url()).not.toContain("#")
 	await expect(page.locator("#banner")).toBeHidden()
 	// browser back to the link and forward out again: the own canvas returns either way
@@ -114,7 +116,8 @@ test("a share link opens the canvas without touching your own, until you keep it
 	await ready(page)
 	await expect(page.locator("#banner")).toBeVisible()
 	await page.goBack()
-	await poll(page, async () => (await state(page)).nodes.length).toBe(3)
+	await tick(page, FRAME)
+	expect((await state(page)).nodes).toHaveLength(3)
 	await expect(page.locator("#banner")).toBeHidden()
 	// keep it: it replaces the own canvas and survives a reload
 	await page.goto(url)
@@ -131,11 +134,13 @@ test("a share link opens the canvas without touching your own, until you keep it
 	await page.mouse.click(1000, 100)
 	await page.keyboard.press("Escape")
 	await page.mouse.click(1000, 100)
-	await poll(page, async () => (await state(page)).nodes.length).toBe(3)
-	await tick(page, 600) // debounced save
+	await tick(page, FRAME)
+	expect((await state(page)).nodes).toHaveLength(3)
+	await saved(page)
 	await page.reload()
 	await ready(page)
-	await poll(page, async () => (await state(page)).nodes.length).toBe(3)
+	await tick(page, FRAME)
+	expect((await state(page)).nodes).toHaveLength(3)
 })
 
 test("a stored canvas that cannot be read is set aside, never overwritten", async ({ page }) => {
@@ -227,7 +232,7 @@ test("typing on a selected untitled node names it", async ({ page }) => {
 	// one undo step for the whole title
 	await page.keyboard.press("Enter")
 	await page.keyboard.press("Control+z")
-	await expect.poll(title).toBe("")
+	expect(await title()).toBe("")
 })
 
 test("Escape takes a new node back; F2 renames; Ctrl+Z in a new node's name takes back node and name", async ({
@@ -335,13 +340,13 @@ test("a long name typed at the screen's edge brings the view along", async ({ pa
 	await page.mouse.click(590, 400)
 	await page.keyboard.type("A rather long name for a node at the very edge of a narrow window")
 	await page.keyboard.press("Enter")
-	await poll(page, () =>
-		page.evaluate(() => {
-			const { app, renderer } = window.think
-			const [, , x1] = app.g.bounds([app.g.nodeEnd - 1])
-			return (x1 - app.view.x) * app.view.z + renderer.w / 2
-		}),
-	).toBeLessThanOrEqual(600)
+	await settle(page) // the view follows on the way
+	const right = await page.evaluate(() => {
+		const { app, renderer } = window.think
+		const [, , x1] = app.g.bounds([app.g.nodeEnd - 1])
+		return (x1 - app.view.x) * app.view.z + renderer.w / 2
+	})
+	expect(right).toBeLessThanOrEqual(600)
 })
 
 test("messages keep clear of the open sheet on a wide, short screen", async ({ page }) => {
@@ -376,9 +381,8 @@ test("renaming a node at the screen's edge, zoomed in, brings it into view", asy
 		app.moved()
 	})
 	await page.keyboard.press("F2")
-	await expect
-		.poll(async () => ((await page.locator(".namer").boundingBox()) as { x: number }).x)
-		.toBeGreaterThanOrEqual(0)
+	await tick(page, FRAME)
+	expect(((await page.locator(".namer").boundingBox()) as { x: number }).x).toBeGreaterThanOrEqual(0)
 })
 
 test("with reduced motion nothing pops or flows; Space opens the notes like Enter", async ({ page }) => {
@@ -386,7 +390,7 @@ test("with reduced motion nothing pops or flows; Space opens the notes like Ente
 	await page.mouse.click(600, 400)
 	await page.keyboard.type("Calm")
 	await page.keyboard.press("Enter")
-	await tick(page, 100) // a frame drawn
+	await tick(page, FRAME) // a frame drawn
 	expect(await page.evaluate(() => [window.think.app.born.size, window.think.app.fx.length])).toEqual([0, 0])
 	await expect(page.locator("#hint")).toBeHidden()
 	await page.keyboard.press("Enter") // the sheet
@@ -418,7 +422,6 @@ test("with reduced motion the layout settles out of sight: a node is drawn where
 	await page.keyboard.press("Control+a")
 	await page.keyboard.press("l")
 	await settle(page)
-	await tick(page, 100)
 	const seen = await page.evaluate(() => [...(window as unknown as { seen: Set<number> }).seen])
 	const to = await page.evaluate((a) => Math.round(window.think.app.g.x[a]), a)
 	expect(Math.abs(to - from)).toBeGreaterThan(100) // it did move
@@ -537,7 +540,7 @@ test("a store that stalls never costs the saved canvas", async ({ page, context 
 	await expect(page.locator("#toast")).toContainText("Link copied")
 	const url = await page.evaluate(() => navigator.clipboard.readText())
 	await place(page, [[1000, 600]])
-	await tick(page, 600) // debounced save: 3 nodes kept
+	await saved(page) // 3 nodes kept
 	await page.goto(url)
 	await ready(page)
 	await expect(page.locator("#banner")).toBeVisible()
@@ -546,35 +549,36 @@ test("a store that stalls never costs the saved canvas", async ({ page, context 
 		IDBObjectStore.prototype.get = () => ({}) as IDBRequest
 	})
 	await page.getByRole("button", { name: "Back to mine" }).click()
-	await tick(page, 3000) // as long as the app waits for a store
+	await tick(page, STORE_PATIENCE, { stuck: true }) // as long as the app waits for a store
 	// said, and still on the shared canvas, under its link: nothing pretends to be yours
 	await expect(page.locator("#toast")).toContainText("not answering")
 	await expect(page.locator("#banner")).toBeVisible()
 	expect(page.url()).toBe(url)
 	await page.getByRole("button", { name: "Keep" }).click() // nor kept over it
-	await tick(page, 3000)
+	await tick(page, STORE_PATIENCE, { stuck: true })
 	await page.mouse.click(600, 650) // whatever happens here
-	await tick(page, 600)
+	await tick(page, SAVE_DELAY, { stuck: true })
 	await page.goto("/")
 	await page.reload()
 	await ready(page)
-	await poll(page, async () => (await state(page)).nodes.length).toBe(3)
+	await tick(page, FRAME)
+	expect((await state(page)).nodes).toHaveLength(3)
 })
 
 test("a store that does not answer at the start is not waited for, nor written to", async ({ page }) => {
 	await place(page, [[400, 300]])
-	await tick(page, 600)
+	await saved(page)
 	await page.addInitScript(() => {
 		IDBObjectStore.prototype.get = () => ({}) as IDBRequest
 	})
 	await page.reload()
-	await ready(page)
+	await ready(page, { stuck: true })
 	await expect(page.locator("#toast")).toContainText("not answering")
 	await place(page, [
 		[600, 400],
 		[800, 400],
 	])
-	await tick(page, 600)
+	await tick(page, SAVE_DELAY, { stuck: true })
 	const kept = await page.evaluate(
 		() =>
 			new Promise((done) => {
@@ -597,15 +601,16 @@ test("a save that failed is tried again when the page is left", async ({ page })
 		}
 	})
 	await place(page, [[400, 300]])
-	await tick(page, 400) // the debounced save
+	await saved(page)
 	await expect(page.locator("#toast")).toContainText("not keeping")
-	await tick(page, 2000) // every save meanwhile fails too
+	await tick(page, VIEW_SAVE_EVERY) // every save meanwhile fails too
 	await page.evaluate(() => {
 		IDBObjectStore.prototype.put = (window as unknown as { put: typeof IDBObjectStore.prototype.put }).put
 		dispatchEvent(new Event("pagehide")) // the store is back: leaving saves
 	})
-	await tick(page, 300)
+	await tick(page, FRAME)
 	await page.reload()
 	await ready(page)
-	await poll(page, async () => (await state(page)).nodes.length).toBe(1)
+	await tick(page, FRAME)
+	expect((await state(page)).nodes).toHaveLength(1)
 })

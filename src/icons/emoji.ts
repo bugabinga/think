@@ -1,3 +1,4 @@
+import { io } from "../io"
 import { type IconSource, rank } from "./source"
 
 const FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'
@@ -9,7 +10,7 @@ export const emoji: IconSource = {
 	id: "emoji",
 	label: "Emoji",
 	load() {
-		loading ??= import("emojilib").then((m) => {
+		loading ??= io(import("emojilib")).then((m) => {
 			const lib = m.default as Record<string, string[]>
 			data = Object.entries(lib).map(([e, words]) => [e, words.join(" ").replaceAll("_", " ")])
 		})

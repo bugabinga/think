@@ -1,16 +1,26 @@
-import { expect, type Page } from "@playwright/test"
+import { type BrowserContext, expect, type Page } from "@playwright/test"
+import { SAVE_DELAY } from "../src/timing"
 
 declare global {
 	interface Window {
-		think: { app: import("../src/app").App; renderer: import("../src/view/render").Renderer }
+		think: {
+			app: import("../src/app").App
+			renderer: import("../src/view/render").Renderer
+			quiet: () => Promise<void>
+		}
 	}
 }
 
+/** One frame of page time. */
+export const FRAME = 16
 const START = Date.parse("2026-01-01T00:00:00Z")
+/** Real time any I/O may take before the test calls it stuck: a failure, never a wait. */
+const IO_LIMIT = 10_000
 
 /**
- * Opens the app on a clock of the test's own: time in the page (timers, frames, the layout, pointer
- * speed) moves only with `tick`, the same on any machine, and as fast as the page can compute it.
+ * Opens the app on a clock of the test's own. Time in the page (timers, frames, the layout, pointer
+ * speed) moves only with `tick`, and after each tick all I/O it set off (storage, the network, code and
+ * fonts loading) is done: the page is in one exact state, the same on any machine.
  */
 export async function open(page: Page) {
 	const errors: string[] = []
@@ -18,30 +28,101 @@ export async function open(page: Page) {
 	page.on("console", (m) => {
 		if (m.type() === "error") errors.push(m.text())
 	})
-	await page.clock.install({ time: START })
-	await page.clock.pauseAt(START + 1000) // from the very first timer on, time is the test's
+	await clock(page.context())
 	await page.goto("/")
 	await ready(page)
 	return errors
 }
 
-/** Runs the page's clock until the saved canvas is in: after a load or reload. */
-export async function ready(page: Page) {
-	const isReady = () => page.evaluate(() => !!window.think?.app.ready).catch(() => false) // mid-load
-	await page.evaluate(() => document.fonts.ready) // real I/O: in before the app's own wait for it runs out
-	for (let k = 0; k < 100 && !(await isReady()); k++) await tick(page, 100)
-	expect(await isReady()).toBe(true)
+/** Tabs (pages of one context) share one clock: it is set up once, with the counts tabs keep of each other. */
+const clocked = new WeakSet<BrowserContext>()
+async function clock(context: BrowserContext) {
+	if (clocked.has(context)) return
+	clocked.add(context)
+	await context.clock.install({ time: START })
+	await context.clock.pauseAt(START + 1000) // from the very first timer on, time is the test's
+	await context.addInitScript(() => {
+		const w = window as unknown as { posted: number; heard: number }
+		w.posted = w.heard = 0
+		const post = BroadcastChannel.prototype.postMessage
+		BroadcastChannel.prototype.postMessage = function (message) {
+			w.posted++ // what this tab told the others
+			return post.call(this, message)
+		}
+		addEventListener("think:heard", () => w.heard++) // what it took up from them
+	})
 }
 
-/** Lets `ms` of page time pass, timers and frames firing as they come. */
-export const tick = (page: Page, ms: number) => page.clock.runFor(ms)
+/** Options for a page whose store was made to hang: its I/O is never done, so nothing waits for it. */
+type Stuck = { stuck?: boolean }
 
-/** Polls `read` as page time passes, 100 ms of it a try: for what follows timers and real I/O both. */
-export const poll = <T>(page: Page, read: () => Promise<T>) =>
-	expect.poll(async () => {
-		await tick(page, 100)
-		return read()
+/** Runs the page's clock, a frame at a time, until the saved canvas is in: after a load or reload. */
+export async function ready(page: Page, opts: Stuck = {}) {
+	const isReady = () => page.evaluate(() => !!window.think?.app.ready).catch(() => false) // mid-load
+	for (let k = 0; k < 1000 && !(await isReady()); k++) await tick(page, FRAME, opts)
+	expect(await isReady(), "ready within 16 s of page time").toBe(true)
+}
+
+/**
+ * Lets `ms` of page time pass in every tab (they share a clock), timers and frames firing as they come;
+ * then waits until no tab has I/O in flight.
+ */
+export async function tick(page: Page, ms: number, { stuck = false }: Stuck = {}) {
+	await page.context().clock.runFor(ms)
+	if (!stuck) for (const p of page.context().pages()) await quiet(p)
+}
+
+/** Waits for `work` in the page, failing (never waiting longer) if it takes over IO_LIMIT of real time. */
+async function within<T>(work: Promise<T>, what: string) {
+	let limit: ReturnType<typeof setTimeout> | undefined
+	const late = new Promise<never>((_, fail) => {
+		limit = setTimeout(() => fail(new Error(`${what} after ${IO_LIMIT / 1000} s: stuck`)), IO_LIMIT)
 	})
+	return Promise.race([work, late]).finally(() => clearTimeout(limit))
+}
+
+/** Waits until the page has no I/O in flight: by its own count, not by time. */
+const quiet = (page: Page) =>
+	within(
+		page.evaluate(() => window.think?.quiet()).catch(() => {}),
+		"I/O still in flight",
+	) // mid-load: none yet
+
+/** Long enough for a change to be saved. */
+export const saved = (page: Page) => tick(page, SAVE_DELAY)
+
+const count = (page: Page, what: "posted" | "heard") =>
+	page.evaluate((what) => (window as unknown as Record<string, number>)[what], what)
+
+/**
+ * Does `work` (in other tabs), then waits until the page has taken up every save they told it of
+ * meanwhile, and is quiet again: by counting what they sent and what it heard, never by time.
+ */
+export async function hearing(page: Page, work: () => Promise<unknown>) {
+	const others = page
+		.context()
+		.pages()
+		.filter((p) => p !== page)
+	const sum = async () =>
+		(await Promise.all(others.map((p) => count(p, "posted")))).reduce((a, b) => a + b, 0)
+	const sent = -(await sum())
+	const heard = await count(page, "heard")
+	await work()
+	const expected = heard + sent + (await sum())
+	await within(
+		page.evaluate(
+			(expected) =>
+				new Promise<void>((done) => {
+					const w = window as unknown as { heard: number }
+					const check = () =>
+						w.heard >= expected ? done() : addEventListener("think:heard", check, { once: true })
+					check()
+				}).then(() => window.think.quiet()),
+			expected,
+		),
+		"a save from another tab still unheard",
+	)
+}
 
 export const state = (page: Page) =>
 	page.evaluate(() => {
@@ -76,7 +157,7 @@ export async function drag(
 		await tick(page, delay) // the pointer's speed: so many px in so many ms, whatever the machine
 	}
 	await m.up()
-	await tick(page, 150)
+	await tick(page, FRAME)
 }
 
 /**
@@ -86,11 +167,11 @@ export async function drag(
 export async function settle(page: Page) {
 	const reduced = await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)
 	await page.emulateMedia({ reducedMotion: "reduce" })
-	for (let k = 0; k < 120 && (await page.evaluate(() => window.think.app.awake)); k++) await tick(page, 500)
+	for (let k = 0; k < 120 && (await page.evaluate(() => window.think.app.awake)); k++)
+		await tick(page, 30 * FRAME)
 	if (!reduced) await page.emulateMedia({ reducedMotion: null })
 	expect(await page.evaluate(() => window.think.app.awake), "settled within a minute").toBe(false)
-	await page.evaluate(() => document.fonts.ready) // fonts still loading (real I/O) are in, then
-	await tick(page, 16) // drawn at rest
+	await tick(page, FRAME) // drawn at rest
 }
 
 /** Places nodes by clicking empty canvas; returns their ids. */

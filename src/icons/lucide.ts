@@ -1,3 +1,4 @@
+import { io } from "../io"
 import { type IconSource, rank } from "./source"
 
 type Node = [string, Record<string, string | number>]
@@ -47,7 +48,7 @@ export const lucide: IconSource = {
 	id: "lucide",
 	label: "Icons",
 	load() {
-		loading ??= import("lucide").then((m) => {
+		loading ??= io(import("lucide")).then((m) => {
 			icons = new Map()
 			for (const [name, nodes] of Object.entries(m.icons)) icons.set(kebab(name), nodes as unknown as Node[])
 		})
