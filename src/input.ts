@@ -96,6 +96,13 @@ export class Input {
 	private wheelZooms = false
 	trashShown = false
 	private binnable = false
+	/**
+	 * Gaps to the nodes already within reach when the drag began: a node only becomes a target once the
+	 * drag has closed in on it (halved the gap), so nudging a node in a crowd links nothing.
+	 */
+	private nearAtGrab = new Map<number, number>()
+	/** How far (screen px) the drag has gone from where it began: a short one links nothing. */
+	private travel = 0
 
 	constructor(
 		private app: App,
@@ -335,7 +342,7 @@ export class Input {
 	/** A new node, or a word on why there is none. */
 	private place(x: number, y: number) {
 		const i = this.app.addNode(x, y)
-		if (i < 0) toast(`This canvas is full: ${LIMITS.nodes.toLocaleString()} ideas at most.`)
+		if (i < 0) toast(`This canvas is full: ${LIMITS.nodes.toLocaleString()} nodes at most.`)
 		return i
 	}
 
@@ -359,6 +366,10 @@ export class Input {
 			g.vx[s] = g.vy[s] = 0
 		}
 		this.last = this.r.toWorld(pr.sx, pr.sy)
+		this.travel = 0
+		app.tears = 0
+		this.nearAtGrab.clear()
+		this.scanTargets(true)
 		this.trail = [{ t: now(), x: pr.sx, y: pr.sy }]
 		this.r.canvas.style.cursor = "grabbing"
 		app.wake(app.selNodes)
@@ -373,6 +384,8 @@ export class Input {
 		const dy = w.y - this.last.y
 		this.last = w
 		this.screen = { x: sx, y: sy }
+		const pr = this.press as Press
+		this.travel = Math.max(this.travel, Math.hypot(sx - pr.sx, sy - pr.sy))
 		for (const s of app.selNodes) {
 			g.x[s] += dx
 			g.y[s] += dy
@@ -385,7 +398,7 @@ export class Input {
 	 * with the dragged nodes that would link to it. All within twice that and not linked to the set hold still:
 	 * they are what you aim at, and without this a target linked through a neighbour is pulled away.
 	 */
-	private scanTargets() {
+	private scanTargets(atGrab = false) {
 		const app = this.app
 		const g = app.g
 		const th = app.cfg.snap / app.view.z
@@ -429,6 +442,12 @@ export class Input {
 						d = Math.min(d, gap(g, s, t))
 					}
 			if (d >= reach) continue
+			if (atGrab) {
+				this.nearAtGrab.set(t, d)
+				continue
+			}
+			const was = this.nearAtGrab.get(t)
+			if (this.travel < 24 || (was !== undefined && d > was / 2)) continue // not aimed at (yet)
 			if (!linked[t]) g.flags[t] |= F.Held
 			if (d < bd) {
 				bd = d
@@ -490,6 +509,7 @@ export class Input {
 			if (app.trashHot) {
 				deleteSelected(app, false)
 			} else if (app.candidate >= 0) app.link(app.ghost, app.candidate, false)
+			else undoable(app, 0, app.tears, "Tore") // a yank can tear links unseen: say so, with a way back
 		}
 		app.candidate = -1
 		app.ghost = []

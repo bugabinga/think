@@ -10,7 +10,7 @@ const plural = (n: number, word: string) => (n ? `${n} ${word}${n > 1 ? "s" : ""
 /** A node's name for the toolbar: short, and never blank. */
 const name = (title: string) => {
 	const parts = Array.from(title)
-	return !parts.length ? "Untitled" : parts.length > 14 ? `${parts.slice(0, 13).join("")}…` : title
+	return !parts.length ? "Untitled" : parts.length > 24 ? `${parts.slice(0, 23).join("")}…` : title
 }
 
 const shown = new WeakMap<HTMLElement, string>()
@@ -46,7 +46,18 @@ export function renderPanel(el: HTMLElement, app: App, pal: Palette, openNotes: 
 	if (shown.get(el) === key) return
 	shown.set(el, key)
 
-	const parts: Node[] = [h("span", { class: "count" }, label)]
+	const parts: Node[] = [
+		one >= 0
+			? // each name gives way on its own: the arrow between them always shows
+				h(
+					"span",
+					{ class: "count dep", title: label },
+					h("span", {}, name(g.title[g.a[one]])),
+					"→",
+					h("span", {}, name(g.title[g.b[one]])),
+				)
+			: h("span", { class: "count" }, label),
+	]
 	if (N.size)
 		parts.push(
 			h(

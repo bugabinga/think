@@ -184,6 +184,9 @@ test("a drag under 3000 px/s pulls linked nodes along; a faster yank tears the l
 	await drag(page, q, { x: q.x + 800, y: q.y + 200 }, 4, 16) // well over 3000 px/s
 	await page.waitForTimeout(300)
 	expect((await state(page)).links).toHaveLength(0)
+	await expect(page.locator("#toast")).toContainText("Tore 3 links") // said, with a way back
+	await page.locator("#toast .act").click()
+	expect((await state(page)).links).toHaveLength(3)
 })
 
 test("a blade swipe across empty space cuts the links it crosses; undo restores them", async ({ page }) => {
@@ -430,7 +433,7 @@ test("every delete and blade cut says so, with Undo", async ({ page }) => {
 	expect((await state(page)).links).toHaveLength(3)
 	await page.keyboard.press("Control+a")
 	await page.keyboard.press("Delete")
-	await expect(page.locator("#toast")).toContainText("Deleted 4 ideas")
+	await expect(page.locator("#toast")).toContainText("Deleted 4 nodes")
 	await page.locator("#toast .act").click()
 	expect((await state(page)).nodes).toHaveLength(4)
 })
@@ -504,4 +507,19 @@ test("find by name selects the matches and shows them; Escape goes back", async 
 	expect(
 		await page.evaluate(() => [...window.think.app.selNodes].map((i) => window.think.app.g.title[i])),
 	).toEqual(["Plan"])
+})
+
+test("nudging a node beside another links nothing; closing in on it does", async ({ page }) => {
+	const [a, b] = await place(page, [
+		[500, 400],
+		[610, 400],
+	])
+	await page.keyboard.press("Enter")
+	const pa = await at(page, a)
+	await drag(page, pa, { x: pa.x + 22, y: pa.y })
+	expect((await state(page)).links).toHaveLength(0)
+	const pa2 = await at(page, a)
+	const pb = await at(page, b)
+	await drag(page, pa2, { x: pb.x - 60, y: pb.y }, 20, 30)
+	expect((await state(page)).links).toHaveLength(1)
 })

@@ -36,6 +36,9 @@ const EXHAUST = 20
  */
 const HOPS = 2
 const HEAT = 240
+/** Radius of a ring around a node with `deg` links, wide enough for neighbours of radius `r` side by side. */
+const ring = (deg: number, r: number) => (deg * (r + 10)) / Math.PI
+
 /** A link this stretched (relative) between a warm and a frozen node thaws the frozen one: a drag pulls. */
 const THAW = 0.6
 
@@ -234,7 +237,11 @@ export class Simulation {
 			const dx = x[b] - x[a]
 			const dy = y[b] - y[a]
 			const d = Math.hypot(dx, dy) || 0.01
-			const rest = (c.rest + g.radius(a) + g.radius(b)) * lenF
+			const ra = g.radius(a)
+			const rb = g.radius(b)
+			// never shorter than the two nodes side by side, nor than the ring a hub's links need for its
+			// neighbours to sit around it without overlapping: a short link otherwise holds them on top of each other
+			const rest = Math.max((c.rest + ra + rb) * lenF, ra + rb + 20, ring(degree[a], rb), ring(degree[b], ra))
 			const s = (d - rest) / rest
 			if (fa !== fb && s - this.base[e] > THAW) {
 				// pulled far: what it pulls on comes along, and so on down the line

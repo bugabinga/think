@@ -117,11 +117,12 @@ export class Renderer {
 		const visible = (i: number) => g.x[i] > L && g.x[i] < R && g.y[i] > T && g.y[i] < B
 		const hubs: number[] = []
 		for (let i = 0; i < g.nodeEnd; i++)
-			if (g.alive(i) && g.degree[i] > 1 && g.title[i] && visible(i)) hubs.push(i)
+			if (g.alive(i) && g.degree[i] > 2 && g.title[i] && visible(i)) hubs.push(i)
 		hubs.sort((a, b) => g.degree[b] - g.degree[a])
 		const sel = app.selNodes.size <= 64 ? [...app.selNodes] : []
 		const hover = app.selNodes.has(app.hoverNode) ? -1 : app.hoverNode // drawn once, not twice
-		const order = [...sel, hover, ...hubs.slice(0, 400)]
+		// the hovered node is named last: always, but never at the cost of a hub's name
+		const order = [...sel, ...hubs.filter((i) => i !== hover && !app.selNodes.has(i)).slice(0, 400), hover]
 		const taken: number[] = [] // screen boxes: x0, y0, x1, y1
 		ctx.font = FONT
 		ctx.textAlign = "center"
@@ -130,8 +131,8 @@ export class Renderer {
 		let placed = 0
 		for (const [k, i] of order.entries()) {
 			if (i < 0 || !g.alive(i) || !g.title[i] || i === this.naming || !visible(i)) continue
-			const chosen = k <= sel.length // selected or hovered: always shown
-			if (!chosen && (placed >= 40 || app.selNodes.has(i) || i === app.hoverNode)) continue
+			const chosen = k < sel.length || i === hover // selected or hovered: always shown
+			if (!chosen && placed >= 40) continue
 			const { text, w } = this.farLabel(g.title[i])
 			const sx = (g.x[i] - view.x) * z + this.w / 2
 			const sy = (g.y[i] + g.hh[i] - view.y) * z + this.h / 2 + 8
