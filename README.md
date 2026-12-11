@@ -66,6 +66,19 @@ Rooms require HTTPS (or localhost), browser storage and Web Locks.
 There is no account, public room directory, per-user permission or invite revocation.
 Leaving does not delete the room from the server.
 
+## Work with an agent
+
+Configure your harness once: choose remote MCP (Streamable HTTP) and set its URL to `/mcp` on your Think instance.
+For example, if you run Think locally on port 8080, use `http://localhost:8080/mcp`.
+No OAuth setup or room-specific config.
+In a live room choose **Copy invite**, then paste it into a trusted agent chat: “Open this room and tell me what depends on Checkout.”
+Paste a different invite to work on another room through the same endpoint.
+The invite and the returned handle both grant edit access, even after you leave the room; neither expires automatically.
+Snapshot links and private browser canvases do not grant agent access.
+
+No MCP client? Use the JSON graph API directly.
+See [agent guide](public/llms.txt) for routes, patch examples and input schemas.
+
 ## Develop
 
 Install [mise](https://mise.jdx.dev), then run `mise install` for the Node and Go versions in [mise.toml](mise.toml).

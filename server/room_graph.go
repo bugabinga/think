@@ -44,6 +44,8 @@ type roomRecord struct {
 	Clients      map[string]uint64   `json:"clients"`
 	RetiredNodes map[string]struct{} `json:"retiredNodes"`
 	RetiredLinks map[string]struct{} `json:"retiredLinks"`
+
+	AgentReceipts map[string]patchReceipt `json:"agentReceipts,omitempty"`
 }
 
 type roomPair [2]string

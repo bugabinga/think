@@ -175,8 +175,13 @@ func newHandler(web fs.FS, s *store, lim *limiter, rooms *roomStore) http.Handle
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		w.Write(b)
 	})
+	agent := &agentAPI{rooms}
 	mux.Handle("GET /", newStatic(web))
 	return headers(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rooms != nil && (r.URL.Path == "/mcp" || strings.HasPrefix(r.URL.Path, "/api/agent/")) {
+			agent.ServeHTTP(w, r)
+			return
+		}
 		if rooms != nil && (r.URL.Path == "/api/rooms" || strings.HasPrefix(r.URL.Path, "/api/rooms/")) {
 			rooms.ServeHTTP(w, r)
 			return
