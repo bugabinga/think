@@ -1,21 +1,18 @@
 import { deflateSync, Inflate, strFromU8, strToU8 } from "fflate"
 import { type Doc, parseDoc } from "./core/doc"
 
-/** Links up to this long carry the canvas in the URL itself; longer ones go through the server. */
-const MAX_INLINE = 4000
+/** 3,000 compressed bytes fit in 4,000 unpadded base64url characters. */
+const MAX_INLINE_BYTES = 3000
 const INLINE = "#c="
 const STORED = "#s="
 
-const toBase64Url = (b: Uint8Array) => {
-	let s = ""
-	for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000))
-	return btoa(s).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "")
-}
+const toBase64Url = (b: Uint8Array) =>
+	btoa(String.fromCharCode(...b))
+		.replaceAll("+", "-")
+		.replaceAll("/", "_")
+		.replace(/=+$/, "")
 const fromBase64Url = (s: string) =>
 	Uint8Array.from(atob(s.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0))
-
-const json = (doc: Doc) => strToU8(JSON.stringify(doc))
-export const pack = (doc: Doc) => deflateSync(json(doc), { level: 9 })
 
 /** Largest inflated canvas accepted: stops a tiny link from expanding into gigabytes. */
 const MAX_INFLATED = 32 * 1024 * 1024
@@ -50,13 +47,12 @@ export class ShareError extends Error {
 
 /** A link to a snapshot of the canvas: inline when small, else stored by the server. */
 export async function shareLink(doc: Doc): Promise<string> {
-	const raw = json(doc)
+	const raw = strToU8(JSON.stringify(doc))
 	// what no one could open (see unpack) is not worth a link
 	if (raw.length > MAX_INFLATED) throw new ShareError("This canvas is too large to share.")
 	const bytes = deflateSync(raw, { level: 9 })
 	const base = location.href.split("#")[0]
-	const inline = toBase64Url(bytes)
-	if (inline.length <= MAX_INLINE) return base + INLINE + inline
+	if (bytes.length <= MAX_INLINE_BYTES) return base + INLINE + toBase64Url(bytes)
 	const res = await fetch("/api/shares", {
 		method: "POST",
 		body: bytes as BodyInit,
