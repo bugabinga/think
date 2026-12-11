@@ -26,7 +26,7 @@ const clip = (s: string, max: number) =>
 export class App {
 	readonly g = new Graph()
 	readonly sim: Simulation
-	readonly history = new History()
+	readonly history = new History<Snapshot>()
 	readonly cfg: Config
 	readonly selNodes = new Set<number>()
 	readonly selLinks = new Set<number>()
@@ -41,6 +41,8 @@ export class App {
 
 	/** A node just placed and selected, not chosen since: a tap on empty space places the next one. */
 	fresh = -1
+	/** The undo step that placed `fresh`: it is the last step while `history.pushes` is still this. */
+	placedAt = -1
 	/** Nodes the view keeps in sight while they settle: a group after a link, a node being named. */
 	follow: number[] = []
 	hoverLink = -1
@@ -65,9 +67,8 @@ export class App {
 
 	private listeners = new Set<() => void>()
 	private editKey = ""
-	/** Which canvas is shown, and which one each undo step holds: ids name the same nodes only within one. */
+	/** Which canvas is shown (see Snapshot). */
 	private canvas = 0
-	private canvasOf = new WeakMap<Doc, number>()
 
 	constructor(
 		private measure: Measure,
@@ -189,40 +190,34 @@ export class App {
 	open(doc: Doc) {
 		if (this.dragging) return
 		this.commit()
-		this.canvasOf.set(doc, ++canvases)
-		this.restore(doc)
+		this.restore({ ...doc, canvas: ++canvases, moving: false })
 	}
 
 	/** Records `doc`, another canvas, as the oldest undo step. */
 	base(doc: Doc) {
-		this.canvasOf.set(doc, ++canvases)
-		this.history.base(doc)
+		this.history.base({ ...doc, canvas: ++canvases, moving: false })
 	}
 
-	/** The canvas now, as recorded for undo: tagged with which canvas it is. */
-	private snapshot() {
-		const d = toDoc(this.g)
-		this.canvasOf.set(d, this.canvas)
-		return d
+	private snapshot(): Snapshot {
+		return { ...toDoc(this.g, this.view), canvas: this.canvas, moving: this.awake }
 	}
 
 	/**
-	 * Undo, redo or revert: back to a recorded state, layout and all; it was at rest, so nothing moves.
-	 * What came back is selected: a delete undone can be deleted again, or moved, at once. Unless it is
-	 * another canvas, whose ids name other nodes: nothing in it is "back".
+	 * Undo, redo or revert: back to a recorded state, layout and all. What came back is selected: a delete
+	 * undone can be deleted again, or moved, at once; on another canvas, whose ids name other nodes, nothing
+	 * is "back", and its view comes back too.
 	 */
-	private restore(d: Doc) {
+	private restore(d: Snapshot) {
 		this.editKey = ""
-		const was = new Set<number>()
-		for (let i = 0; i < this.g.nodeEnd; i++) if (this.g.alive(i)) was.add(i)
-		const other = (this.canvasOf.get(d) ?? this.canvas) !== this.canvas
-		this.canvas = this.canvasOf.get(d) ?? this.canvas
+		const other = d.canvas !== this.canvas
+		this.canvas = d.canvas
+		const back = other ? [] : d.nodes.map((r) => r[0]).filter((i) => !this.g.alive(i))
 		this.replace(d, !other)
-		const back = d.nodes.map((r) => r[0]).filter((i) => !was.has(i))
-		if (!other && back.length) {
+		if (back.length) {
 			this.selNodes.clear()
 			for (const i of back) this.selNodes.add(i)
 		}
+		if (d.moving) this.wake() // recorded on its way to rest: it goes on there; at rest, nothing moves
 		this.emit()
 	}
 
@@ -284,6 +279,7 @@ export class App {
 		this.wake([i]) // a linked node it was placed on makes room
 		this.select([i])
 		this.fresh = i
+		this.placedAt = this.history.pushes
 		this.editKey = `title:${i}` // naming it right away is part of placing it: one undo step
 		this.emit()
 		return i
@@ -447,6 +443,15 @@ export class App {
 export const SAFE = [40, 64] as const
 /** Canvases opened so far: each one's number tags its undo steps. */
 let canvases = 0
+
+/**
+ * An undo step: the canvas as it was, with which canvas it is (ids name the same nodes only within one)
+ * and whether its layout was still moving then.
+ */
+interface Snapshot extends Doc {
+	canvas: number
+	moving: boolean
+}
 
 /** The nodes linked to any of `nodes`. */
 function neighbours(g: Graph, nodes: Iterable<number>) {

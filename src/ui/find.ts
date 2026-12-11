@@ -28,11 +28,12 @@ export class Finder {
 	) {
 		this.input.addEventListener("input", () => this.search())
 		this.input.addEventListener("keydown", (e) => {
+			if (e.isComposing) return // its keys choose among the input method's candidates
 			if ((e.key === "ArrowDown" || e.key === "ArrowUp") && this.found.length) {
 				e.preventDefault()
 				return this.step(e.key === "ArrowDown" ? 1 : -1)
 			}
-			if (e.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return
+			if (e.key !== "Enter" && e.key !== "Escape") return
 			e.preventDefault()
 			e.stopPropagation() // ends finding, and nothing else
 			if (e.key === "Escape") this.back(true)

@@ -5,36 +5,36 @@ const DEPTH = 500
 const NODES = 250_000
 
 /** Undo/redo over whole-document snapshots. Strings are shared between snapshots, so they are cheap. */
-export class History {
-	private past: Doc[] = []
-	private future: Doc[] = []
+export class History<D extends Doc = Doc> {
+	private past: D[] = []
+	private future: D[] = []
 	private nodes = 0
 	/** Steps ever recorded: tells whether an edit recorded one, however full the history is. */
 	pushes = 0
 
 	/** Records the state before a change. */
-	push(before: Doc) {
+	push(before: D) {
 		this.pushes++
 		this.nodes += before.nodes.length
 		this.past.push(before)
 		while (this.past.length > 1 && (this.past.length > DEPTH || this.nodes > NODES))
-			this.nodes -= (this.past.shift() as Doc).nodes.length
+			this.nodes -= (this.past.shift() as D).nodes.length
 		this.future.length = 0
 	}
 
 	/** Records a state before every other: the oldest undo step. */
-	base(doc: Doc) {
+	base(doc: D) {
 		this.nodes += doc.nodes.length
 		this.past.unshift(doc)
 	}
 
-	undo(current: Doc): Doc | undefined {
+	undo(current: D): D | undefined {
 		const d = this.drop()
 		if (d) this.future.push(current)
 		return d
 	}
 
-	redo(current: Doc): Doc | undefined {
+	redo(current: D): D | undefined {
 		const d = this.future.pop()
 		if (d) {
 			this.past.push(current)
@@ -44,7 +44,7 @@ export class History {
 	}
 
 	/** Takes back the last recorded state without making it redoable: for a cancelled gesture. */
-	drop(): Doc | undefined {
+	drop(): D | undefined {
 		const d = this.past.pop()
 		if (d) this.nodes -= d.nodes.length
 		return d

@@ -308,6 +308,7 @@ describe("undo and the layout", () => {
 		a.wake()
 		for (let k = 0; k < 3000; k++) a.sim.step(1 / 120)
 		a.sim.freeze()
+		a.awake = false // asleep, as the frame loop leaves it
 		a.select([0])
 		a.setColor(3)
 		a.undo()
@@ -322,6 +323,7 @@ describe("undo and the layout", () => {
 		a.wake()
 		for (let k = 0; k < 3000; k++) a.sim.step(1 / 120)
 		a.sim.freeze()
+		a.awake = false
 		let hub = 0
 		for (let i = 0; i < a.g.nodeEnd; i++) if (a.g.degree[i] > a.g.degree[hub]) hub = i
 		const before = toDoc(a.g)
@@ -332,6 +334,31 @@ describe("undo and the layout", () => {
 		for (let k = 0; k < 1200; k++) a.sim.step(1 / 120)
 		expect(toDoc(a.g).nodes).toEqual(before.nodes)
 		expect([...a.selNodes]).toEqual([hub])
+	})
+	it("an undo step recorded on the way to rest goes on to rest when it comes back", () => {
+		const a = app()
+		const hub = a.addNode(0, 0)
+		const leaf = a.addNode(300, 0)
+		a.link([leaf], hub)
+		for (let k = 0; k < 3000; k++) a.sim.step(1 / 120)
+		a.awake = false // as the frame loop leaves it, asleep
+		a.addNode(a.g.x[leaf] + 16, a.g.y[leaf]) // on top of the leaf: it is still to make room
+		const x = a.g.x[leaf]
+		a.undo()
+		a.redo()
+		for (let k = 0; k < 600; k++) a.sim.step(1 / 120)
+		expect(Math.abs(a.g.x[leaf] - x)).toBeGreaterThan(5)
+	})
+	it("another canvas comes back with its view", () => {
+		const a = app()
+		a.addNode(0, 0)
+		const b = app()
+		b.addNode(5000, 5000)
+		a.open({ ...toDoc(b.g), view: { x: 5000, y: 5000, z: 1 } })
+		a.undo()
+		expect(a.view).toEqual({ x: 0, y: 0, z: 1 })
+		a.redo()
+		expect(a.view).toEqual({ x: 5000, y: 5000, z: 1 })
 	})
 	it("another canvas, however small or unnamed, has nothing 'back' in it", () => {
 		const a = app()

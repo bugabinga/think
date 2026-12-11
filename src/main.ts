@@ -207,4 +207,7 @@ function frame(t: number) {
 
 const session = startSession(app)
 requestAnimationFrame(frame)
-document.fonts.ready.then(() => session.start())
+// titles are measured in the font they are drawn in; one that is stuck loading is not waited for
+Promise.race([document.fonts.ready, new Promise((done) => setTimeout(done, 1500))]).then(() =>
+	session.start(),
+)

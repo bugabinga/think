@@ -222,6 +222,14 @@ test("Escape takes a new node back; F2 renames; Ctrl+Z in a new node's name take
 	await page.keyboard.press("Escape")
 	expect(await nodes()).toBe(0)
 	expect(await page.evaluate(() => window.think.app.history.depth)).toBe(0) // nothing to undo either
+	// so too where a node was named, kept and deleted before: the new one only shares its id
+	await page.mouse.click(600, 400)
+	await page.keyboard.type("Alpha")
+	await page.keyboard.press("Enter")
+	await page.keyboard.press("Delete")
+	await page.mouse.click(600, 400)
+	await page.keyboard.press("Escape")
+	expect(await nodes()).toBe(0)
 	await page.mouse.click(600, 400)
 	await page.keyboard.press("Enter") // a node with no name, on purpose
 	const a = (await state(page)).nodes[0]
