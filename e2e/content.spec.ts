@@ -424,6 +424,27 @@ test("? opens and closes the help", async ({ page }) => {
 	expect((await state(page)).nodes).toEqual([])
 })
 
+test("the help takes keys that work it, and Escape from anywhere closes it", async ({ page }) => {
+	await page.locator("#canvas").focus()
+	await page.keyboard.press("?")
+	await page.keyboard.press("ArrowDown") // reading on: it stays
+	await page.keyboard.press("PageDown")
+	await expect(page.locator("#help")).toBeVisible()
+	await page.keyboard.press("Escape")
+	await expect(page.locator("#help")).toBeHidden()
+	// opened while typing in a field, Escape closes it there too, the field left as it was
+	await page.keyboard.press("n")
+	await page.keyboard.press("Escape")
+	await page.keyboard.press("Control+f")
+	await page.evaluate(() => {
+		;(document.getElementById("help") as HTMLElement).hidden = false
+	})
+	await expect(page.locator(".find input")).toBeFocused()
+	await page.keyboard.press("Escape")
+	await expect(page.locator("#help")).toBeHidden()
+	await expect(page.locator(".find")).toBeVisible()
+})
+
 test("with reduced motion the view still follows a name growing off screen", async ({ page }) => {
 	await page.emulateMedia({ reducedMotion: "reduce" })
 	const w = page.viewportSize()?.width ?? 0

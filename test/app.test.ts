@@ -349,6 +349,21 @@ describe("undo and the layout", () => {
 		for (let k = 0; k < 600; k++) a.sim.step(1 / 120)
 		expect(Math.abs(a.g.x[leaf] - x)).toBeGreaterThan(5)
 	})
+	it("undoing a quick step recorded on the way to rest warms only what differs", () => {
+		const a = app()
+		a.replace(generate("big", 4))
+		a.wake()
+		for (let k = 0; k < 3000; k++) a.sim.step(1 / 120)
+		a.sim.freeze()
+		a.awake = true // still settling when the step is recorded
+		a.select([0])
+		a.setColor(3)
+		a.undo()
+		const cold = (a.sim as unknown as { cold: Float32Array }).cold
+		let warm = 0
+		for (let i = 0; i < a.g.nodeEnd; i++) if (cold[i] < 20) warm++
+		expect(warm).toBe(0)
+	})
 	it("another canvas comes back with its view", () => {
 		const a = app()
 		a.addNode(0, 0)

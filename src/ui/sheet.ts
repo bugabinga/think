@@ -46,7 +46,7 @@ export class Sheet {
 		})
 		// grown with its notes, it keeps its node in sight still
 		new ResizeObserver(
-			() => this.open && this.node >= 0 && this.onShow(this.node, el.getBoundingClientRect()),
+			() => this.open && this.node >= 0 && this.onShow(this.node, el.getBoundingClientRect(), true),
 		).observe(el)
 		el.addEventListener("keydown", (e) => {
 			if (e.key !== "Escape") return
@@ -88,7 +88,7 @@ export class Sheet {
 	}
 
 	/** Called once the sheet is open, with the node it shows: to keep that node in sight. */
-	onShow = (_node: number, _sheet: DOMRect) => {}
+	onShow = (_node: number, _sheet: DOMRect, _again = false) => {}
 	/** Called when the sheet closes. */
 	onClose = () => {}
 

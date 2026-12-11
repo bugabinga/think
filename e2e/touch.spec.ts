@@ -140,3 +140,23 @@ test("the sheet, grown with its notes, keeps its node in sight", async ({ page }
 		)
 		.toBe(true)
 })
+
+test("the sheet, grown, leaves a view you moved where you put it", async ({ page }) => {
+	await open(page)
+	await page.touchscreen.tap(200, 300)
+	await page.waitForTimeout(450)
+	await page.touchscreen.tap(200, 300)
+	await page.touchscreen.tap(200, 300)
+	await expect(page.locator("#sheet")).toBeVisible()
+	await page.waitForTimeout(300)
+	const y = await page.evaluate(() => {
+		const { app } = window.think
+		app.view.y += 400 // a pan of yours, away from the node
+		app.moved()
+		return app.view.y
+	})
+	await page.locator("#sheet .md").click()
+	await page.keyboard.insertText(Array.from({ length: 30 }, (_, k) => `Line ${k}`).join("\n\n"))
+	await page.waitForTimeout(500)
+	expect(await page.evaluate(() => window.think.app.view.y)).toBe(y)
+})

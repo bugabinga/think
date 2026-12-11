@@ -211,13 +211,20 @@ export class App {
 		this.editKey = ""
 		const other = d.canvas !== this.canvas
 		this.canvas = d.canvas
-		const back = other ? [] : d.nodes.map((r) => r[0]).filter((i) => !this.g.alive(i))
+		const g = this.g
+		const back = other ? [] : d.nodes.map((r) => r[0]).filter((i) => !g.alive(i))
+		// recorded on its way to rest: what it holds apart from now goes on there; the rest stays put
+		const moved = d.moving
+			? d.nodes
+					.filter(([i, x, y]) => !g.alive(i) || Math.abs(g.x[i] - x) > 1 || Math.abs(g.y[i] - y) > 1)
+					.map((r) => r[0])
+			: []
 		this.replace(d, !other)
 		if (back.length) {
 			this.selNodes.clear()
 			for (const i of back) this.selNodes.add(i)
 		}
-		if (d.moving) this.wake() // recorded on its way to rest: it goes on there; at rest, nothing moves
+		if (moved.length) this.wake(moved)
 		this.emit()
 	}
 

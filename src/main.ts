@@ -72,10 +72,21 @@ const closeCards = (e: Event) => {
 	e.stopPropagation()
 }
 addEventListener("pointerdown", (e) => e.target === renderer.canvas && closeCards(e), { capture: true })
-const keeps = new Set(["Tab", "Shift", "Control", "Alt", "Meta", "?"]) // moving through a card, or toggling it
+const passes = new Set(["Tab", "Shift", "Control", "Alt", "Meta", "?"]) // moving through a card, or toggling it
 addEventListener(
 	"keydown",
-	(e) => !keeps.has(e.key) && !(e.target as Element).closest?.("input,textarea") && closeCards(e),
+	(e) => {
+		const t = e.target as Element
+		const inCard = cards.some((c) => c.contains(t))
+		// Escape anywhere; in a card, a letter typed past it (Enter, Space, arrows: they work the card);
+		// elsewhere, any key that is not a field's own
+		const closes =
+			e.key === "Escape" ||
+			(inCard
+				? e.key.length === 1 && e.key !== " " && e.key !== "?" && !e.ctrlKey && !e.metaKey && !e.altKey
+				: !passes.has(e.key) && !t.closest?.("input,textarea"))
+		if (closes) closeCards(e)
+	},
 	{ capture: true },
 )
 
@@ -90,7 +101,15 @@ sheet.onClose = () => {
 	}
 	panBack = null
 }
-sheet.onShow = (i, s) => {
+let shownAt = { x: 0, y: 0, z: 0 } // the view as the sheet last left it
+sheet.onShow = (i, s, again) => {
+	const { view } = app
+	// grown again, it follows its node only while the view is its own: a pan of yours stays
+	if (again && (view.x !== shownAt.x || view.y !== shownAt.y || view.z !== shownAt.z)) return
+	keepClear(i, s)
+	shownAt = { ...view }
+}
+function keepClear(i: number, s: DOMRect) {
 	const { g, view } = app
 	const { w, h } = renderer
 	const x = (g.x[i] - view.x) * view.z + w / 2
