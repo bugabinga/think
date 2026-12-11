@@ -1,67 +1,126 @@
-import type { Doc } from "./doc"
+import type { Doc, LinkRec, NodeRec } from "./doc"
 
-/** Undo steps kept, and nodes across all of them (memory, on big canvases); older steps are forgotten. */
-const DEPTH = 500
-const NODES = 250_000
+/** Changed tuples are literals; unchanged runs refer to the adjacent snapshot. */
+type Rows<T> = (T | { from: number; count: number })[]
 
-/** Undo/redo over whole-document snapshots. Strings are shared between snapshots, so they are cheap. */
-export class History<D extends Doc = Doc> {
-	private past: D[] = []
-	private future: D[] = []
-	private nodes = 0
-	/** Steps ever recorded: tells whether an edit recorded one, however full the history is. */
-	pushes = 0
+const same = (a: readonly unknown[], b: readonly unknown[]) =>
+	a.length === b.length && a.every((v, i) => v === b[i])
 
-	/** Records the state before a change. */
-	push(before: D) {
-		this.pushes++
-		this.nodes += before.nodes.length
-		this.past.push(before)
-		while (this.past.length > 1 && (this.past.length > DEPTH || this.nodes > NODES))
-			this.nodes -= (this.past.shift() as D).nodes.length
-		this.future.length = 0
+function encode<T extends NodeRec | LinkRec>(rows: T[], source: T[]): Rows<T> {
+	// Match the suffix from the end too: inserting or deleting one row need not retain the rest.
+	let tail = rows.length
+	const shift = source.length - rows.length
+	while (tail > 0 && tail + shift > 0 && same(rows[tail - 1], source[tail + shift - 1])) tail--
+	const parts: Rows<T> = []
+	for (let i = 0; i < tail; ) {
+		const from = i
+		while (i < tail && i < source.length && same(rows[i], source[i])) i++
+		if (from < i) parts.push({ from, count: i - from })
+		else parts.push(rows[i++])
+	}
+	if (tail < rows.length) parts.push({ from: tail + shift, count: rows.length - tail })
+	return parts
+}
+
+function decode<T extends NodeRec | LinkRec>(parts: Rows<T>, source: T[]): T[] {
+	const rows: T[] = []
+	for (const part of parts) {
+		if (Array.isArray(part)) rows.push(part)
+		else for (let i = part.from; i < part.from + part.count; i++) rows.push(source[i])
+	}
+	return rows
+}
+
+/** Keep one complete head. Older entries retain metadata, changed rows and run descriptors only. */
+class Stack<D extends Doc> {
+	private head?: D
+	private older: (D | { meta: Omit<D, "nodes" | "links">; nodes: Rows<NodeRec>; links: Rows<LinkRec> })[] = []
+
+	push(doc: D) {
+		if (this.head) {
+			const { nodes, links, ...meta } = this.head
+			this.older.push({ meta, nodes: encode(nodes, doc.nodes), links: encode(links, doc.links) })
+		}
+		this.head = doc
 	}
 
-	/** Records a state before every other: the oldest undo step. */
 	base(doc: D) {
-		this.nodes += doc.nodes.length
-		this.past.unshift(doc)
+		if (this.head) this.older.unshift(doc)
+		else this.head = doc
+	}
+
+	pop() {
+		const doc = this.head
+		if (!doc) return
+		const prev = this.older.pop()
+		this.head =
+			prev &&
+			("v" in prev
+				? prev
+				: ({
+						...prev.meta,
+						nodes: decode(prev.nodes, doc.nodes),
+						links: decode(prev.links, doc.links),
+					} as D))
+		return doc
+	}
+
+	get depth() {
+		return this.older.length + Number(!!this.head)
+	}
+}
+
+export class History<D extends Doc = Doc> {
+	private past = new Stack<D>()
+	private future = new Stack<D>()
+	private displaced?: Stack<D> // a cancelled push must restore the redo branch it displaced
+	/** Steps ever recorded: tells whether an edit recorded one. */
+	pushes = 0
+
+	push(before: D) {
+		this.pushes++
+		this.past.push(before)
+		this.displaced = this.canRedo ? this.future : undefined
+		if (this.displaced) this.future = new Stack<D>()
+	}
+
+	base(doc: D) {
+		this.past.base(doc)
 	}
 
 	undo(current: D): D | undefined {
-		const d = this.drop()
+		this.displaced = undefined
+		const d = this.past.pop()
 		if (d) this.future.push(current)
 		return d
 	}
 
 	redo(current: D): D | undefined {
 		const d = this.future.pop()
-		if (d) {
-			this.past.push(current)
-			this.nodes += current.nodes.length
-		}
+		if (d) this.past.push(current)
 		return d
 	}
 
 	/** Takes back the last recorded state without making it redoable: for a cancelled gesture. */
 	drop(): D | undefined {
-		const d = this.past.pop()
-		if (d) this.nodes -= d.nodes.length
-		return d
+		if (this.displaced) this.future = this.displaced
+		this.displaced = undefined
+		return this.past.pop()
 	}
 
 	clear() {
-		this.past.length = this.future.length = this.nodes = 0
+		this.displaced = undefined
+		this.past = new Stack<D>()
+		this.future = new Stack<D>()
 	}
 
-	/** Steps that can be undone. */
 	get depth() {
-		return this.past.length
+		return this.past.depth
 	}
 	get canUndo() {
-		return this.past.length > 0
+		return this.depth > 0
 	}
 	get canRedo() {
-		return this.future.length > 0
+		return this.future.depth > 0
 	}
 }

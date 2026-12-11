@@ -12,18 +12,16 @@ import { Cards } from "./ui/cards"
 import { $, h, iconButton, svg } from "./ui/dom"
 import { Finder } from "./ui/find"
 import { FIND, FIT, HELP, REDO, SHARE, TRASH, TUNE, UNDO } from "./ui/icons"
-import { Namer } from "./ui/namer"
 import { renderPanel } from "./ui/panel"
 import { Sheet } from "./ui/sheet"
 import { loadTuning, tunePanel } from "./ui/tune"
-import { FONT, measure, Renderer } from "./view/render"
+import { FONT, Renderer } from "./view/render"
 import { onThemeChange, palette } from "./view/theme"
 
-const app = new App(measure, import.meta.env.DEV ? loadTuning() : {})
+const app = new App(import.meta.env.DEV ? loadTuning() : {})
 const renderer = new Renderer($<HTMLCanvasElement>("canvas"), app, palette())
 const input = new Input(app, renderer, $("trash"))
 const sheet = new Sheet($("sheet"), app)
-const namer = new Namer(app, renderer)
 const panel = $("panel")
 const hint = $("hint")
 const undoBtn = $<HTMLButtonElement>("undo")
@@ -89,37 +87,30 @@ function keepClear(i: number, s: DOMRect) {
 	const { w, h } = renderer
 	const x = (g.x[i] - view.x) * view.z + w / 2
 	const y = (g.y[i] - view.y) * view.z + h / 2
-	const rx = g.hw[i] * view.z + 16
-	const ry = g.hh[i] * view.z + 16
+	const r = g.radius(i) * view.z + 16
 	const side = s.left > w / 3 // sheet on the right, else at the bottom
 	const right = side ? s.left : w
 	// the selection toolbar sits over the bottom of the free side: the node goes above it too
 	const p = panel.getBoundingClientRect()
 	const bottom = Math.min(side ? h : s.top, panel.classList.contains("show") && p.left < right ? p.top : h)
 	const top = 60 // below the corner buttons
-	if (x + rx < right && y + ry < bottom && y - ry > top) return
+	if (x - r >= 0 && x + r < right && y + r < bottom && y - r > top) return
 	const before = { x: view.x, y: view.y }
-	if (x + rx > right) view.x = g.x[i] - (right / 2 - w / 2) / view.z
-	if (y + ry > bottom || y - ry < top) view.y = g.y[i] - ((top + bottom) / 2 - h / 2) / view.z
+	if (x - r < 0 || x + r > right) view.x = g.x[i] - (right / 2 - w / 2) / view.z
+	if (y + r > bottom || y - r < top) view.y = g.y[i] - ((top + bottom) / 2 - h / 2) / view.z
 	panBack = { x: panBack?.x ?? before.x, y: panBack?.y ?? before.y, ax: view.x, ay: view.y }
 	app.moved()
 }
 fitBtn.onclick = () => app.showAll(renderer.w, renderer.h)
 undoBtn.onclick = () => app.undo()
 redoBtn.onclick = () => app.redo()
-/* Enter or a double tap opens the selected node in the sheet; typing on an untitled one names it in place */
-input.onOpen = namer.onOpen = () => sheet.show()
+input.onOpen = () => sheet.show()
 /* a clicked button gives focus back: Enter and Space belong to the canvas again */
 addEventListener("click", (e) => {
 	// the toolbar rebuilds as it clicks: what holds focus now may be the button's successor
 	const f = document.activeElement as HTMLElement | null
 	if (e.detail > 0 && f?.closest("button") && !f.closest(".sheet")) f.blur()
 })
-input.onName = (i, text) => {
-	if (!sheet.open) return namer.open(i, text)
-	if (text) app.setTitle(i, text) // the sheet is open: its title field takes the name
-	sheet.show()
-}
 
 app.listen(() => {
 	renderPanel(panel, app, renderer.pal, () => sheet.toggle())
@@ -143,8 +134,6 @@ document.fonts.addEventListener("loadingdone", () => {
 	if (now === faces) return
 	faces = now
 	renderer.remeasure()
-	const wider = app.refit()
-	if (wider.length) app.wake(wider) // they may now overlap: only around them
 })
 whenIconsLoad(() => {
 	app.dirty = true
@@ -205,7 +194,6 @@ function frame(t: number) {
 	if (app.dirty) {
 		app.dirty = false
 		renderer.draw(t)
-		namer.place()
 		if (fitBtn.hidden === renderer.lost) fitBtn.hidden = !renderer.lost
 	}
 }
@@ -214,5 +202,5 @@ const session = startSession(app)
 requestAnimationFrame(frame)
 // titles are measured in the font they are drawn in: loaded first (a stylesheet loads a face only once
 // a page draws with it), and not waited for if stuck
-const font = io(Promise.all([document.fonts.load(FONT), document.fonts.ready]))
+const font = io(Promise.allSettled([document.fonts.load(FONT), document.fonts.ready]))
 Promise.race([font, new Promise((done) => setTimeout(done, FONT_PATIENCE))]).then(() => session.start())

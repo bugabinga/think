@@ -1,105 +1,84 @@
 # think
 
-A quiet, infinite canvas for thinking in graphs. Ideas are nodes, relations are links, and a gentle
-physics simulation keeps the picture untangled while you work.
-
-No accounts, no tracking. Your canvas lives in your browser; share a snapshot as a link when you want to.
-If the browser's storage fails or stops answering, think says so and never writes over what it holds;
-opening a shared canvas never replaces yours until you keep it, and undo brings yours back.
+A canvas for drawing ideas and their relations, with or without words.
+Place circles, pull them together, and let the layout settle around them.
+See [what think is for](SPEC.md).
 
 ## Use
 
-| Do              | Gesture                                                                                                                                                                                                                                                                                                   |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| New idea        | tap empty space (if you selected something, the first tap clears it)                                                                                                                                                                                                                                      |
-| Link            | drag a node onto another, drop when the ghost link shows                                                                                                                                                                                                                                                  |
-| Move a cluster  | drag slowly: linked nodes follow                                                                                                                                                                                                                                                                          |
-| Tear a link     | yank a node away fast (over 3000 px/s); a slower drag pulls its links along                                                                                                                                                                                                                               |
-| Cut links       | swipe across them on empty space                                                                                                                                                                                                                                                                          |
-| Select several  | shift-click or long-press; dragging the group links all of them to the target                                                                                                                                                                                                                             |
-| Delete          | drag an unlinked selection to the bin, or <kbd>Del</kbd>                                                                                                                                                                                                                                                  |
-| Pan / zoom      | two fingers, space-drag, wheel, pinch                                                                                                                                                                                                                                                                     |
-| Name a new idea | type right after placing it, or tap the selected node (<kbd>F2</kbd>); Enter keeps it, Esc takes it back                                                                                                                                                                                                  |
-| Edit            | <kbd>Enter</kbd>, double tap, or the toolbar: title, icon, colour, notes (Markdown)                                                                                                                                                                                                                       |
-| Lost?           | <kbd>Home</kbd>, or the corner button that appears when something is off screen; <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd> zoom                                                                                                                                                                              |
-| Undo / redo     | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>, or the corner buttons                                                                                                                                                                                                       |
-| Keyboard only   | <kbd>N</kbd> new node, arrows move between nodes, <kbd>Shift</kbd>+arrows add, <kbd>L</kbd> links to the last added, <kbd>Ctrl/Cmd+A</kbd> all, <kbd>Ctrl/Cmd+F</kbd> or <kbd>/</kbd> find in names and notes (<kbd>↑</kbd> <kbd>↓</kbd> step through), <kbd>?</kbd> help, <kbd>Del</kbd>, <kbd>Esc</kbd> |
+| Action             | Gesture                                                                                         |
+| ------------------ | ----------------------------------------------------------------------------------------------- |
+| Place an idea      | Tap empty space; if anything is selected, the first tap deselects.                              |
+| Connect            | Drag one idea near another and release when the ghost link appears.                             |
+| Move or disconnect | Drag slowly to pull linked ideas along; yank to tear stretched links.                           |
+| Cut                | Start in empty space and swipe across links.                                                    |
+| Select several     | Shift-click or long-press; move or connect the selection together.                              |
+| Delete             | Drop the selection on the bin, or press Delete.                                                 |
+| Edit               | Double-click, double-tap, or press Enter or F2 on a selected idea to open its panel.            |
+| Pan and zoom       | Space-drag, use the wheel, or pan and pinch with two fingers; Home brings everything into view. |
+| Undo and redo      | Use the corner buttons or Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z.                                      |
 
-Link types — set in the toolbar:
+An idea needs no name.
+Set a title, an icon or Markdown notes in the editing panel.
+An icon takes the place of the title on the canvas; removing it reveals the title again.
+Choose colours and link types in the selection toolbar.
+Group links form a cloud; Depends links have direction, Loose links pull weakly over distance, and Opposes links push apart.
 
-- **Group** (default): close relation, shown as a shared cloud.
-- **Depends**: directed; cycles turn red.
-- **Loose**: weak, long relation.
-- **Opposes**: holds ideas at a distance, never tears.
+Press **N** to place an idea, use the arrows to select another, Shift+arrows to extend the selection, and **L** to link to the last selected idea.
+**Ctrl/Cmd+F** or **/** finds ideas by title or note; **?** shows the gestures.
+
+## Your canvas and shared snapshots
+
+Your canvas lives in this browser’s IndexedDB, without an account.
+If think cannot establish what is already stored, it disables writes rather than treating the store as empty.
+Idle tabs follow saves from other tabs; concurrent edits do not merge.
+Undo and redo have no fixed step limit for the active canvas; reloading or following another tab’s replacement clears that history.
+
+**Share** puts small snapshots in the URL fragment; larger ones upload to your think server.
+Anyone with the link can open its snapshot.
+Server-backed snapshots can expire when storage fills, so a link is not a permanent backup.
+Opening a link previews the snapshot without replacing your own canvas.
+**Keep as mine** replaces your canvas after the snapshot is saved locally; if the write fails, the preview and link stay available to retry.
 
 ## Develop
 
-Every tool version is pinned in [`mise.toml`](mise.toml). Install [mise](https://mise.jdx.dev), then:
+Install [mise](https://mise.jdx.dev), then run `mise install` for the Node and Go versions in [mise.toml](mise.toml).
 
-```bash
-mise install
-```
+| Task                   | Result                                                                                           |
+| ---------------------- | ------------------------------------------------------------------------------------------------ |
+| `mise run dev`         | Vite with hot reload and physics tuning; only inline sharing is available without the Go server. |
+| `mise run lint`        | TypeScript and Biome checks.                                                                     |
+| `mise run fmt`         | Apply Biome fixes.                                                                               |
+| `mise run test`        | Graph, layout, editor, document and persistence tests.                                           |
+| `mise run test-server` | Go vet and server tests.                                                                         |
+| `mise run e2e`         | Chromium desktop and emulated phone tests against the embedded app.                              |
+| `mise run check`       | Lint, unit, server and end-to-end checks.                                                        |
+| `mise run build`       | Build web assets in `server/dist`, then embed them in `build/think`.                             |
+| `mise run serve`       | Build and serve the app on port 8080.                                                            |
 
-```bash
-mise run dev
-```
-
-| Task           | Does                                                                                                                          |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `dev`          | Vite dev server with hot reload (share links stay inline)                                                                     |
-| `lint` / `fmt` | TypeScript + Biome                                                                                                            |
-| `test`         | unit tests: graph, physics quality, document format, sharing                                                                  |
-| `test-server`  | Go vet + tests                                                                                                                |
-| `e2e`          | Playwright against the production server, desktop and phone, on a test-controlled clock; waits on I/O by count, never by time |
-| `check`        | all of the above                                                                                                              |
-| `build`        | `build/think`: one static binary with the app embedded                                                                        |
-| `serve`        | run that binary on :8080                                                                                                      |
-| `image`        | OCI image `think:latest` (`CONTAINER=podman` to use podman)                                                                   |
-
-`e2e` needs a Chromium; point `CHROMIUM` at it if Playwright's own is not installed.
+Set `CHROMIUM` to a Chromium executable if Playwright’s browser is not installed; set `E2E_PORT` to run against a different local port.
+A canvas holds up to 10,000 ideas and 40,000 links; these are document limits, not responsiveness targets.
 
 ## Host
 
-```bash
+```sh
 mise run image
-```
-
-```bash
 docker run -d -p 8080:8080 -v think-data:/data think:latest
 ```
 
-The server is Go standard library only: it serves the app (gzip, ETag, strict CSP) and stores shared
-snapshots that are too big for a URL, content-addressed, in `/data`.
+Set `CONTAINER=podman` for Podman or `IMAGE_TAG` for a different image name.
+The distroless image runs as non-root with an embedded health check.
+Put it behind a TLS proxy for public access.
 
-| Env               | Default                       |                                                                      |
-| ----------------- | ----------------------------- | -------------------------------------------------------------------- |
-| `THINK_ADDR`      | `:8080`                       | listen address                                                       |
-| `THINK_DATA`      | `data` (`/data` in the image) | snapshot directory                                                   |
-| `THINK_MAX_SHARE` | `2097152`                     | largest snapshot in bytes                                            |
-| `THINK_MAX_STORE` | `1073741824`                  | total snapshot bytes; the oldest are dropped beyond it               |
-| `THINK_CLIENT_IP` | unset                         | header your proxy puts the client address in, e.g. `X-Forwarded-For` |
+| Environment       | Default                       | Meaning                                                      |
+| ----------------- | ----------------------------- | ------------------------------------------------------------ |
+| `THINK_ADDR`      | `:8080`                       | Listen address.                                              |
+| `THINK_DATA`      | `data` (`/data` in the image) | Snapshot directory.                                          |
+| `THINK_MAX_SHARE` | `2097152`                     | Maximum compressed snapshot size in bytes.                   |
+| `THINK_MAX_STORE` | `1073741824`                  | Snapshot quota in bytes; oldest snapshots are evicted first. |
+| `THINK_CLIENT_IP` | unset                         | Client address header supplied by a trusted proxy.           |
 
-The image is distroless, runs as non-root and has a health check. Put it behind a TLS proxy and set
-`THINK_CLIENT_IP`, so share rate limits (30 shares a minute per client) apply per client rather than to
-the proxy.
+Only configure `THINK_CLIENT_IP` when the server is reachable exclusively through a proxy that supplies the client address.
+Without it, the 30-shares-per-minute limit applies to the connecting address.
 
-A canvas holds up to 10,000 ideas and 40,000 links. On a typical laptop it stays fluid up to about 2,000;
-beyond that the layout settles in slow motion.
-
-## Layout
-
-```
-src/core     graph store, physics, topology, document format, history — no DOM
-src/view     Canvas2D renderer, group clouds, theme
-src/ui       toolbar, node sheet, find, side cards, namer, icon picker, markdown, toasts
-src/icons    icon sources (emoji, Lucide) behind one interface
-src/main.ts     wiring and the frame loop
-src/app.ts      state and commands;  src/input.ts  pointer gestures
-src/keys.ts     key commands;  src/speed.ts  pointer speed (for tearing)
-src/session.ts  your canvas vs a shared one;  src/store.ts  IndexedDB;  src/share.ts  share links
-server/      Go server
-```
-
-## License
-
-[MIT](LICENSE)
+[MIT license](LICENSE)

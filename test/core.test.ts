@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest"
-import { load, parseDoc, toDoc } from "../src/core/doc"
+import { assert, describe, expect, it } from "vitest"
+import { type Doc, LIMITS, load, type NodeRec, parseDoc, toDoc } from "../src/core/doc"
 import { F, Graph, Link } from "../src/core/graph"
 import { History } from "../src/core/history"
 import { topology } from "../src/core/topology"
@@ -93,7 +93,7 @@ describe("doc", () => {
 			"emoji:🧠",
 		])
 	})
-	it("renumbers crafted sparse ids, so no pass over the canvas runs long", () => {
+	it("fits imported out-of-range slots around native ids, rejecting excessive ranges", () => {
 		const d = parseDoc({
 			v: 1,
 			nodes: [
@@ -104,16 +104,32 @@ describe("doc", () => {
 		})
 		const g = new Graph()
 		load(g, d as never)
-		expect([g.nodeEnd, g.linkCount]).toEqual([2, 1])
-		const dense = {
+		expect([g.nodeEnd, g.linkBetween(7, 0)]).toEqual([8, 0])
+		expect(parseDoc({ v: 1, nodes: [[40_000, 0, 0, 0, 0]], links: [] })).toBeNull()
+	})
+	it("preserves surviving slots and link direction after a large deletion", () => {
+		const g = new Graph()
+		const ids = Array.from({ length: LIMITS.nodes }, () => g.addNode(0, 0))
+		g.addLink(ids[ids.length - 1], ids[0], Link.Depends)
+		g.removeNodes(ids.slice(1, -1))
+		const saved = toDoc(g)
+		const parsed = parseDoc(saved)
+		assert(parsed)
+		load(g, parsed)
+		expect(toDoc(g)).toEqual(saved)
+	})
+	it("accepts the last palette colour and relation, rejects the first unsupported values", () => {
+		const doc = (color: number, type: number) => ({
 			v: 1,
 			nodes: [
-				[0, 0, 0, 0, 0],
-				[60, 0, 0, 0, 0],
+				[0, 0, 0, color, 0],
+				[1, 0, 0, 0, 0],
 			],
-			links: [],
-		}
-		expect(parseDoc(dense)?.nodes.map((n) => n[0])).toEqual([0, 60]) // a doc saved here keeps its ids
+			links: [[0, 1, type]],
+		})
+		expect(parseDoc(doc(7, Link.Opposes))).toEqual(doc(7, Link.Opposes))
+		expect(parseDoc(doc(8, Link.Group))).toBeNull()
+		expect(parseDoc(doc(0, Link.Opposes + 1))).toBeNull()
 	})
 	it("keeps only what this app stores: known flags, one link per pair", () => {
 		const d = parseDoc({
@@ -167,27 +183,42 @@ describe("history", () => {
 		expect(h.undo(d(1))?.view?.x).toBe(0)
 		expect(h.canUndo).toBe(false)
 		expect(h.redo(d(0))?.view?.x).toBe(1)
-		h.push(d(5))
+		h.push(d(1)) // a drag starts, then Escape cancels it
+		expect(h.canRedo).toBe(false)
+		expect(h.drop()).toEqual(d(1))
+		expect(h.redo(d(1))).toEqual(d(2))
+		expect(h.undo(d(2))).toEqual(d(1))
+		h.push(d(1)) // a completed edit really does fork history
+		expect(h.undo(d(3))).toEqual(d(1))
+		expect(h.redo(d(1))).toEqual(d(3))
 		expect(h.canRedo).toBe(false)
 	})
-	it("keeps the last 500 steps", () => {
+	it("returns every state in both directions beyond the former depth and node budgets", () => {
 		const h = new History()
-		const d = (n: number) => ({ v: 1 as const, nodes: [], links: [], view: { x: n, y: 0, z: 1 } })
-		for (let i = 0; i < 600; i++) h.push(d(i))
-		let last: number | undefined
-		let n = 0
-		for (let u = h.undo(d(600)); u; u = h.undo(d(0))) {
-			last = u.view?.x
-			n++
+		const nodes = Array.from({ length: 512 }, (_, id): NodeRec => [id, 0, 0, 0, 0])
+		const state = (n: number): Doc => {
+			const rows = nodes.slice()
+			rows[256] = [256, n, 0, 0, 0]
+			return { v: 1, nodes: rows, links: [] }
 		}
-		expect([n, last]).toEqual([500, 100])
-	})
-	it("keeps fewer steps of a big canvas", () => {
-		const h = new History()
-		const big = { v: 1 as const, nodes: Array(50_000).fill([0, 0, 0, 0, 0]), links: [] }
-		for (let i = 0; i < 20; i++) h.push(big)
-		let n = 0
-		while (h.undo(big)) n++
-		expect(n).toBe(5)
+		let current = state(0)
+		for (let n = 1; n <= 600; n++) {
+			h.push(current)
+			current = state(n)
+		}
+		for (let n = 599; n >= 0; n--) {
+			const previous = h.undo(current)
+			assert(previous)
+			current = previous
+			expect(current.nodes[256][1]).toBe(n)
+		}
+		expect(h.canUndo).toBe(false)
+		for (let n = 1; n <= 600; n++) {
+			const next = h.redo(current)
+			assert(next)
+			current = next
+			expect(current.nodes[256][1]).toBe(n)
+		}
+		expect(h.canRedo).toBe(false)
 	})
 })

@@ -39,9 +39,6 @@ export class Graph {
 	y!: Float64Array
 	vx!: Float32Array
 	vy!: Float32Array
-	/** Half extents of the node's shape. Circles: w = h. */
-	hw!: Float32Array
-	hh!: Float32Array
 	color!: Uint8Array
 	flags!: Uint8Array
 	degree!: Int32Array
@@ -79,8 +76,6 @@ export class Graph {
 		this.y = grow(Float64Array, this.y, n)
 		this.vx = grow(Float32Array, this.vx, n)
 		this.vy = grow(Float32Array, this.vy, n)
-		this.hw = grow(Float32Array, this.hw, n)
-		this.hh = grow(Float32Array, this.hh, n)
 		this.color = grow(Uint8Array, this.color, n)
 		this.flags = grow(Uint8Array, this.flags, n)
 		this.degree = grow(Int32Array, this.degree, n)
@@ -104,10 +99,11 @@ export class Graph {
 		let x1 = -Infinity
 		let y1 = -Infinity
 		const add = (i: number) => {
-			x0 = Math.min(x0, this.x[i] - this.hw[i])
-			x1 = Math.max(x1, this.x[i] + this.hw[i])
-			y0 = Math.min(y0, this.y[i] - this.hh[i])
-			y1 = Math.max(y1, this.y[i] + this.hh[i])
+			const r = this.radius(i)
+			x0 = Math.min(x0, this.x[i] - r)
+			x1 = Math.max(x1, this.x[i] + r)
+			y0 = Math.min(y0, this.y[i] - r)
+			y1 = Math.max(y1, this.y[i] + r)
 		}
 		if (nodes) for (const i of nodes) add(i)
 		else for (let i = 0; i < this.nodeEnd; i++) if (this.alive(i)) add(i)
@@ -115,7 +111,9 @@ export class Graph {
 	}
 
 	radius(i: number) {
-		return Math.max(this.hw[i], this.hh[i])
+		// Budget 8 world pixels per character plus inset, without making layout depend on a loaded font.
+		const letters = this.icon[i] ? 0 : this.title[i].length
+		return Math.max(NODE_SIZE / 2, Math.min(76, 12 + 4 * letters))
 	}
 
 	addNode(x: number, y: number, at?: number): number {
@@ -135,7 +133,6 @@ export class Graph {
 		this.x[i] = x
 		this.y[i] = y
 		this.vx[i] = this.vy[i] = 0
-		this.hw[i] = this.hh[i] = NODE_SIZE / 2
 		this.color[i] = 0
 		this.flags[i] = F.Alive
 		this.degree[i] = 0

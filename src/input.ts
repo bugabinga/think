@@ -10,7 +10,7 @@ import type { Renderer } from "./view/render"
 
 /** Drag starts once the pointer moved this far (px): mouse, touch. */
 const SLOP = [4, 9]
-/** Most ms between the taps of a double tap. */
+/** Radius of the bin's drop target (screen px). */
 const TRASH_R = 64
 
 interface Press {
@@ -46,8 +46,6 @@ export class Input {
 	private cuts = 0
 	private wheelAt = Number.NEGATIVE_INFINITY
 	private wheelZooms = false
-	trashShown = false
-	private binnable = false
 	/**
 	 * Gaps to the nodes already within reach when the drag began: a node only becomes a target once the
 	 * drag has closed in on it (halved the gap), so nudging a node in a crowd links nothing.
@@ -107,7 +105,7 @@ export class Input {
 
 	private down(ev: PointerEvent) {
 		const c = this.r.canvas
-		// a press on the canvas ends editing in a field (the namer, the sheet); on touch, the emulated mouse
+		// a press on the canvas ends editing in a field (for instance in the sheet); on touch, the emulated mouse
 		// events that would move focus again later are suppressed, so a field the tap opens keeps it
 		;(document.activeElement as HTMLElement | null)?.blur()
 		if (ev.pointerType !== "mouse") ev.preventDefault()
@@ -269,28 +267,24 @@ export class Input {
 	onFind = () => {}
 	onHelp = () => {}
 	/** Opens a node for editing: a double tap or click on it. */
-	onOpen = (_node: number) => {}
-	/** Names a node in place, starting with `text` if given: just placed, tapped while selected, or typed on. */
-	onName = (_node: number, _text?: string) => {}
+	onOpen = () => {}
 	private lastTap = { node: -1, t: 0 }
 
 	private tap(pr: Press) {
 		const app = this.app
+		if (pr.long || pr.shift || pr.kind !== "node") this.lastTap.node = -1
 		if (pr.long) return
 		if (pr.kind === "node" && !pr.shift) {
 			const again = this.lastTap.node === pr.target && now() - this.lastTap.t < DOUBLE_TAP
-			const chosen = app.selNodes.size === 1 && app.selNodes.has(pr.target) && !app.selLinks.size
 			this.lastTap = { node: again ? -1 : pr.target, t: now() }
 			app.select([pr.target])
-			if (again) this.onOpen(pr.target)
-			else if (chosen) this.onName(pr.target) // at once: iOS raises a keyboard only within the tap
+			if (again) this.onOpen()
 		} else if (pr.kind === "node") app.toggleNode(pr.target)
 		else if (pr.kind === "link") pr.shift ? app.toggleLink(pr.target) : app.select([], [pr.target])
-		else if ((app.selNodes.size || app.selLinks.size) && !app.selNodes.has(app.fresh)) app.select([])
+		else if (app.selNodes.size || app.selLinks.size) app.select([])
 		else {
 			const w = this.r.toWorld(pr.sx, pr.sy)
-			const i = this.place(w.x, w.y)
-			if (i >= 0 && !pr.touch) this.onName(i) // on touch that would raise the keyboard at every tap
+			this.place(w.x, w.y)
 		}
 	}
 
@@ -298,10 +292,10 @@ export class Input {
 	private place(x: number, y: number) {
 		const i = this.app.addNode(x, y)
 		if (i < 0) toast(`This canvas is full: ${LIMITS.nodes.toLocaleString()} nodes at most.`)
-		return i
 	}
 
 	private startDrag() {
+		this.lastTap.node = -1
 		const app = this.app
 		const pr = this.press as Press
 		if (!app.selNodes.has(pr.target)) {
@@ -309,10 +303,8 @@ export class Input {
 			else app.toggleNode(pr.target)
 		}
 		app.commit()
-		app.fresh = -1
 		if (app.selLinks.size) app.select([...app.selNodes]) // a drag moves nodes: a drop on the bin takes no links
-		// only what was loose when picked up can go in the bin: a link torn on the way never makes it binnable
-		this.binnable = [...app.selNodes].every((s) => !app.g.degree[s])
+		this.trash.classList.add("show")
 		this.mode = "drag"
 		app.dragging = true
 		const g = app.g
@@ -426,19 +418,13 @@ export class Input {
 
 	/**
 	 * Called every frame of a drag: link candidate and targets that hold still, the bin (shown while dragging
-	 * an unlinked selection; a drop over it deletes) and the pointer speed (for tearing).
+	 * a selection; a drop over it deletes) and the pointer speed (for tearing).
 	 */
 	refreshDrag() {
 		if (this.mode !== "drag") return
 		const app = this.app
 		this.scanTargets()
-		const linked = !this.binnable
-		const hot =
-			!linked && Math.hypot(this.screen.x - this.r.w / 2, this.screen.y - (this.r.h - TRASH_R)) < TRASH_R
-		if (!linked !== this.trashShown) {
-			this.trashShown = !linked
-			this.trash.classList.toggle("show", this.trashShown)
-		}
+		const hot = Math.hypot(this.screen.x - this.r.w / 2, this.screen.y - (this.r.h - TRASH_R)) < TRASH_R
 		if (hot !== app.trashHot) {
 			app.trashHot = hot
 			this.trash.classList.toggle("hot", hot)
@@ -474,7 +460,6 @@ export class Input {
 		app.candidate = -1
 		app.ghost = []
 		app.trashHot = false
-		this.trashShown = false
 		this.trash.classList.remove("show", "hot")
 		// Escape or a second finger: the nodes go back where they were, the layout around them as it was
 		if (cancel) app.revert()
@@ -546,8 +531,7 @@ export class Input {
 	}
 
 	private key(ev: KeyboardEvent) {
-		// focus, not the event's target: a field may hand its key on by giving up focus (see Namer)
-		const t = document.activeElement as HTMLElement | null
+		const t = ev.target as HTMLElement | null
 		if (t?.closest?.("input,textarea,[contenteditable]")) return
 		if (t?.closest?.(".card") && ev.key !== "?") return // the card over the canvas keeps its keys
 		const app = this.app
@@ -580,8 +564,7 @@ export class Input {
 				return input.r.h
 			},
 			place: (x, y) => input.place(x, y),
-			name: (i, text) => input.onName(i, text),
-			open: (i) => input.onOpen(i),
+			open: () => input.onOpen(),
 			find: () => input.onFind(),
 			help: () => input.onHelp(),
 		}

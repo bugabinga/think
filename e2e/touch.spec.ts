@@ -6,6 +6,9 @@ test("touch: tap places, long-press selects, two fingers pinch-zoom", async ({ p
 	const errors = await open(page)
 	await page.touchscreen.tap(200, 300)
 	await page.touchscreen.tap(200, 500)
+	expect((await state(page)).sel).toEqual([])
+	expect((await state(page)).nodes).toHaveLength(1)
+	await page.touchscreen.tap(200, 500)
 	expect((await state(page)).nodes).toHaveLength(2)
 	const cdp = await page.context().newCDPSession(page)
 	const touch = (type: "touchStart" | "touchMove" | "touchEnd", points: [number, number][]) =>
@@ -13,7 +16,7 @@ test("touch: tap places, long-press selects, two fingers pinch-zoom", async ({ p
 	await touch("touchStart", [[200, 300]])
 	await tick(page, LONG_PRESS)
 	await touch("touchEnd", [])
-	expect((await state(page)).sel).toHaveLength(1)
+	expect((await state(page)).sel.sort()).toEqual([0, 1])
 	const z0 = (await state(page)).view.z
 	await touch("touchStart", [
 		[150, 400],
@@ -45,31 +48,26 @@ test("messages fit the phone screen and leave the corner buttons free", async ({
 	await expect(page.locator("#keep")).toBeInViewport()
 })
 
-test("touch: a tap on the selected node names it in place", async ({ page }) => {
+test("touch: selecting a node does not edit; its title is editable in the sheet", async ({ page }) => {
 	const errors = await open(page)
 	await page.touchscreen.tap(200, 300)
-	await expect(page.locator(".namer")).toBeHidden() // no keyboard at every placement
-	await tick(page, DOUBLE_TAP) // not a double tap
 	await page.touchscreen.tap(200, 300)
-	await expect(page.locator(".namer")).toBeFocused()
+	await expect(page.getByRole("textbox")).not.toBeVisible()
+	await expect(page.locator("#sheet")).toBeHidden()
+	await page.touchscreen.tap(200, 300)
+	const title = page.getByRole("textbox", { name: "Title" })
+	await expect(title).not.toBeFocused()
+	await title.tap()
 	await page.keyboard.insertText("Idea")
-	await page.touchscreen.tap(200, 600)
+	await page.getByRole("button", { name: "Close", exact: true }).tap()
 	expect(await page.evaluate(() => window.think.app.g.title[0])).toBe("Idea")
-	// renamed, a finger adds to the name: no arrows to keep it with
-	await tick(page, DOUBLE_TAP)
-	await page.touchscreen.tap(200, 300)
-	await tick(page, DOUBLE_TAP)
-	await page.touchscreen.tap(200, 300)
-	await expect(page.locator(".namer")).toBeFocused()
-	await page.keyboard.insertText("s")
-	await page.touchscreen.tap(200, 600)
-	expect(await page.evaluate(() => window.think.app.g.title[0])).toBe("Ideas")
 	expect(errors).toEqual([])
 })
 
 test("touch targets are at least 44 px tall: toolbar and message actions", async ({ page }) => {
 	const errors = await open(page)
 	await page.touchscreen.tap(200, 300)
+	await page.touchscreen.tap(200, 500) // deselect
 	await page.touchscreen.tap(200, 500) // two nodes, linked: the link tools show
 	await page.evaluate(() => {
 		const app = window.think.app
@@ -135,7 +133,7 @@ test("the sheet, grown with its notes, keeps its node in sight", async ({ page }
 		await page.evaluate(() => {
 			const { app, renderer: r } = window.think
 			const i = [...app.selNodes][0]
-			const bottom = (app.g.y[i] + app.g.hh[i] - app.view.y) * app.view.z + r.h / 2
+			const bottom = (app.g.y[i] + app.g.radius(i) - app.view.y) * app.view.z + r.h / 2
 			return bottom < (document.querySelector("#sheet") as HTMLElement).getBoundingClientRect().top
 		}),
 	).toBe(true)

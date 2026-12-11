@@ -6,28 +6,14 @@ import { drawClouds } from "./clouds"
 import { inkOn, mix, type Palette, rgb } from "./theme"
 
 export const FONT = '500 14px "Space Grotesk Variable", system-ui, sans-serif'
-const ICON = 22
-const PAD = 16
-const MAX_HALF = 150
-/** Pop-in duration of a new node, ms. */
 const reduceMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")
 const graphemes = new Intl.Segmenter()
 
-type Label = { title: string; max: number; text: string; width: number }
+type Label = { title: string; max: number; text: string }
 
 const outBack = (p: number) => {
 	const q = p - 1
 	return 1 + 2.70158 * q * q * q + 1.70158 * q * q
-}
-
-let measureCtx: CanvasRenderingContext2D | undefined
-/** Half width a node needs for its title and icon. Circles (no title) are 26. */
-export function measure(title: string, icon: string): number {
-	if (!title) return 26
-	measureCtx ??= document.createElement("canvas").getContext("2d") as CanvasRenderingContext2D
-	measureCtx.font = FONT
-	const w = measureCtx.measureText(title).width + PAD * 2 + (icon ? ICON + 6 : 0)
-	return Math.min(MAX_HALF, w / 2)
 }
 
 /** Draws the app's state onto a canvas: dot grid, group clouds, links, nodes, effects. */
@@ -44,8 +30,6 @@ export class Renderer {
 	dpr = 1
 	/** Some node is off screen, or all of them are a speck far out: worth offering to show everything. */
 	lost = false
-	/** The node being named in place: its title is left to the namer. */
-	naming = -1
 	/** True while something animates by itself (dependency flow, pulses), so frames keep coming. */
 	animating = false
 
@@ -89,24 +73,6 @@ export class Renderer {
 		this.app.dirty = true
 	}
 
-	/** Where the label of node `i` is on screen, at its natural size `w` before scaling by `z`: for the namer. */
-	labelBox(i: number) {
-		const { g, view: v } = this.app
-		const iw = g.icon[i] ? ICON + 6 : 0
-		const w = Math.max(g.hw[i] * 2 - PAD * 2 - iw, 56)
-		const cx = g.x[i] + iw / 2
-		const c = g.color[i] < this.inks.length ? g.color[i] : 0
-		const z = Math.max(v.z, 0.8) // zoomed far out, the name is still readable...
-		const dark = z > v.z // ...below the node it outgrows, in the canvas's ink
-		return {
-			x: ((dark ? g.x[i] : cx) - v.x) * v.z + this.w / 2 - (w / 2) * z,
-			y: (g.y[i] - v.y) * v.z + this.h / 2 + (dark ? g.hh[i] * v.z + 8 : -10 * z),
-			w,
-			z,
-			ink: dark ? "" : this.inks[c],
-		}
-	}
-
 	/**
 	 * Too far out for labels on nodes: a few are named, readable, below them on the canvas. The selected
 	 * first, then the one under the mouse, then the hubs (most links) wherever there is room.
@@ -118,7 +84,7 @@ export class Renderer {
 		const visible = (i: number) => g.x[i] > L && g.x[i] < R && g.y[i] > T && g.y[i] < B
 		const hubs: number[] = []
 		for (let i = 0; i < g.nodeEnd; i++)
-			if (g.alive(i) && g.degree[i] > 2 && g.title[i] && visible(i)) hubs.push(i)
+			if (g.alive(i) && g.degree[i] > 2 && g.title[i] && !g.icon[i] && visible(i)) hubs.push(i)
 		hubs.sort((a, b) => g.degree[b] - g.degree[a])
 		const sel = app.selNodes.size <= 64 ? [...app.selNodes] : []
 		const hover = app.selNodes.has(app.hoverNode) ? -1 : app.hoverNode // drawn once, not twice
@@ -131,12 +97,12 @@ export class Renderer {
 		ctx.fillStyle = this.pal.dark ? this.pal.ink : this.pal.inkOnLight
 		let placed = 0
 		for (const [k, i] of order.entries()) {
-			if (i < 0 || !g.alive(i) || !g.title[i] || i === this.naming || !visible(i)) continue
+			if (i < 0 || !g.alive(i) || !g.title[i] || g.icon[i] || !visible(i)) continue
 			const chosen = k < sel.length || i === hover // selected or hovered: always shown
 			if (!chosen && placed >= 40) continue
 			const { text, w } = this.farLabel(g.title[i])
 			const sx = (g.x[i] - view.x) * z + this.w / 2
-			const sy = (g.y[i] + g.hh[i] - view.y) * z + this.h / 2 + 8
+			const sy = (g.y[i] + g.radius(i) - view.y) * z + this.h / 2 + 8
 			const box = [sx - w / 2 - 4, sy - 2, sx + w / 2 + 4, sy + 20]
 			let free = true
 			for (let q = 0; q < taken.length && free; q += 4)
@@ -146,7 +112,7 @@ export class Renderer {
 			if (!chosen) placed++
 			ctx.globalAlpha = chosen ? 1 : 0.7 // a hub's name is a landmark, quieter than a chosen one's
 			ctx.save()
-			ctx.translate(g.x[i], g.y[i] + g.hh[i] + 8 / z)
+			ctx.translate(g.x[i], g.y[i] + g.radius(i) + 8 / z)
 			ctx.scale(1 / z, 1 / z)
 			ctx.fillText(text, 0, 0)
 			ctx.restore()
@@ -194,17 +160,17 @@ export class Renderer {
 			}
 			text = `${parts.slice(0, lo).join("").trimEnd()}…`
 		}
-		l = { title, max, text, width: ctx.measureText(text).width }
+		l = { title, max, text }
 		this.labels[i] = l
 		return l
 	}
 
-	private ring(x: number, y: number, hw: number, hh: number, pad: number, color: string, width: number) {
+	private ring(x: number, y: number, r: number, color: string, width: number) {
 		const { ctx } = this
 		ctx.strokeStyle = color
 		ctx.lineWidth = width
 		ctx.beginPath()
-		ctx.roundRect(x - hw - pad, y - hh - pad, (hw + pad) * 2, (hh + pad) * 2, hh + pad)
+		ctx.arc(x, y, r, 0, Math.PI * 2)
 		ctx.stroke()
 	}
 
@@ -218,10 +184,7 @@ export class Renderer {
 		if (s <= 0) return
 		const x = g.x[i]
 		const y = g.y[i]
-		const hw0 = g.hw[i]
-		const hh0 = g.hh[i]
-		const hw = hw0 * s
-		const hh = hh0 * s
+		const r = g.radius(i)
 		const c = g.color[i] < this.bodies.length ? g.color[i] : 0
 		const [a, , , d, e, f] = this.world
 		ctx.setTransform(a * s, 0, 0, d * s, e + a * x, f + d * y) // node-local, scaled by the pop-in
@@ -229,55 +192,31 @@ export class Renderer {
 			// light theme only: a barely-there contact shadow so shapes sit on the ground
 			ctx.fillStyle = "rgba(0,0,0,.07)"
 			ctx.beginPath()
-			ctx.roundRect(-hw0, -hh0 + 2.5, hw0 * 2, hh0 * 2, hh0)
+			ctx.arc(0, 2.5, r, 0, Math.PI * 2)
 			ctx.fill()
 		}
 		ctx.fillStyle = this.bodies[c]
 		ctx.beginPath()
-		ctx.roundRect(-hw0, -hh0, hw0 * 2, hh0 * 2, hh0)
+		ctx.arc(0, 0, r, 0, Math.PI * 2)
 		ctx.fill()
 		// content, unless too small to read
 		const title = g.title[i]
 		const icon = g.icon[i]
-		if (i === this.naming) {
-			if (icon) drawIcon(ctx, icon, -hw0 + PAD + ICON / 2, 0, ICON, this.inks[c]) // the namer holds the title
-		} else if ((title || icon) && z * s > 0.3) {
-			const ink = this.inks[c]
-			if (title) {
-				const iw = icon ? ICON + 6 : 0
-				const l = this.label(i, hw0 * 2 - PAD * 2 - iw)
-				const left = -(l.width + iw) / 2
-				if (icon) drawIcon(ctx, icon, left + ICON / 2, 0, ICON, ink)
+		if (z * s > 0.3) {
+			if (icon) drawIcon(ctx, icon, 0, 0, 26, this.inks[c])
+			else if (title) {
 				ctx.font = FONT
-				ctx.fillStyle = ink
-				ctx.textAlign = "left"
+				ctx.fillStyle = this.inks[c]
+				ctx.textAlign = "center"
 				ctx.textBaseline = "middle"
-				ctx.fillText(l.text, left + iw, 1)
-			} else drawIcon(ctx, icon, 0, 0, ICON + 4, ink)
-		} else if (i === app.fresh && z * s > 0.3) {
-			// just placed, still blank: the name it asks for, as the namer shows it (a tap there names it)
-			ctx.globalAlpha = 0.45
-			ctx.font = FONT
-			ctx.fillStyle = this.inks[c]
-			ctx.textAlign = "center"
-			ctx.textBaseline = "middle"
-			ctx.fillText("Name", 0, 1)
-			ctx.globalAlpha = 1
-		}
-		if (g.note[i] && z * s > 0.3) {
-			// a node with notes carries a small dot by its right rim
-			ctx.globalAlpha = 0.6
-			ctx.fillStyle = this.inks[c]
-			ctx.beginPath()
-			ctx.arc(hw0 - 9, -hh0 + 13, 2.5, 0, Math.PI * 2)
-			ctx.fill()
-			ctx.globalAlpha = 1
+				ctx.fillText(this.label(i, 2 * r - 20).text, 0, 1)
+			}
 		}
 		ctx.setTransform(...this.world)
-		if (app.selNodes.has(i)) this.ring(x, y, hw, hh, 6 * px, pal.accent, 2.5 * px)
+		if (app.selNodes.has(i)) this.ring(x, y, r * s + 6 * px, pal.accent, 2.5 * px)
 		if (i === app.candidate) {
 			ctx.globalAlpha = 0.55 + 0.45 * Math.sin(t / 90)
-			this.ring(x, y, hw, hh, 10 * px, pal.focus, 3 * px)
+			this.ring(x, y, r * s + 10 * px, pal.focus, 3 * px)
 			ctx.globalAlpha = 1
 		}
 	}
@@ -349,7 +288,7 @@ export class Renderer {
 					const d = Math.hypot(dx, dy) || 1
 					const ux = dx / d
 					const uy = dy / d
-					const rim = rimDistance(g.hw[b], g.hh[b], ux, uy) + 3
+					const rim = g.radius(b) + 3
 					const tx = g.x[b] - ux * rim
 					const ty = g.y[b] - uy * rim
 					const h = Math.max(9, 7 * px) * w
@@ -466,17 +405,13 @@ export class Renderer {
 		const far = z <= 0.3 ? pal.colors.map(() => new Path2D()) : null
 		for (let i = 0; i < g.nodeEnd; i++) {
 			if (!g.alive(i) || g.flags[i] & F.Pinned) continue
-			const r = g.hw[i]
+			const r = g.radius(i)
 			if (g.x[i] + r < L || g.x[i] - r > R || g.y[i] < T || g.y[i] > B) continue
-			if (far && !app.selNodes.has(i) && i !== app.candidate && i !== app.fresh && !app.born.has(i))
-				far[g.color[i] < far.length ? g.color[i] : 0].roundRect(
-					g.x[i] - r,
-					g.y[i] - g.hh[i],
-					r * 2,
-					g.hh[i] * 2,
-					g.hh[i],
-				)
-			else this.node(i, t, false, px, z)
+			if (far && !app.selNodes.has(i) && i !== app.candidate && !app.born.has(i)) {
+				const path = far[g.color[i] < far.length ? g.color[i] : 0]
+				path.moveTo(g.x[i] + r, g.y[i])
+				path.arc(g.x[i], g.y[i], r, 0, Math.PI * 2)
+			} else this.node(i, t, false, px, z)
 			if (g.x[i] + r > L + margin && g.x[i] - r < R - margin && g.y[i] > T + margin && g.y[i] < B - margin) {
 				seen++
 				sx0 = Math.min(sx0, g.x[i] - r)
@@ -523,12 +458,12 @@ export class Renderer {
 				ctx.lineTo(mx + (f.bx - mx) * q, my + (f.by - my) * q)
 				ctx.stroke()
 				const r = (4 + 22 * q) * px
-				this.ring(mx, my, 0, 0, r, pal.error, 2 * px)
+				this.ring(mx, my, r, pal.error, 2 * px)
 			} else if (f.k === "poof") {
 				const r = 30 + 50 * p
-				this.ring(f.x, f.y, 0, 0, r, pal.colors[f.c] ?? pal.colors[0], (3 * (1 - p) + 1) * px)
+				this.ring(f.x, f.y, r, pal.colors[f.c] ?? pal.colors[0], (3 * (1 - p) + 1) * px)
 			} else if (f.k === "ring" && g.alive(f.i)) {
-				this.ring(g.x[f.i], g.y[f.i], g.hw[f.i], g.hh[f.i], 6 + 14 * p, pal.accent, 3 * px)
+				this.ring(g.x[f.i], g.y[f.i], g.radius(f.i) + 6 + 14 * p, pal.accent, 3 * px)
 			} else if (f.k === "link" && g.alive(f.a) && g.alive(f.b)) {
 				ctx.strokeStyle = pal.focus
 				ctx.lineWidth = Math.max(5, 3 * px)
@@ -557,20 +492,4 @@ export class Renderer {
 		}
 		this.animating = animating
 	}
-}
-
-/** Distance from a stadium shape's centre to its rim along unit direction (ux, uy). */
-export function rimDistance(hw: number, hh: number, ux: number, uy: number) {
-	const flat = hw - hh // half length of the straight part
-	if (flat <= 0) return hh
-	// ray from centre hits the top/bottom edge within the flat part, else one of the end caps
-	const ax = Math.abs(ux)
-	const ay = Math.abs(uy)
-	if (ay > 1e-9) {
-		const t = hh / ay
-		if (t * ax <= flat) return t
-	}
-	// cap centred at (flat, 0): solve |t·u − (flat, 0)| = hh
-	const b = ax * flat
-	return b + Math.sqrt(b * b - flat * flat + hh * hh)
 }

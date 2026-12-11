@@ -133,11 +133,11 @@ describe("forces", () => {
 	})
 
 	it("linked nodes with long titles come to rest quickly", () => {
-		for (const hw of [26, 100, 150]) {
+		for (const title of ["", "Short title", "A long title that fills its circle"]) {
 			const g = new Graph()
 			const a = g.addNode(-60, 7)
 			const b = g.addNode(60, -7)
-			g.hw[a] = g.hw[b] = hw
+			g.title[a] = g.title[b] = title
 			g.addLink(a, b)
 			expect(settleTime(new Simulation(g))).toBeLessThan(6)
 		}
@@ -304,43 +304,34 @@ describe("locality, further", () => {
 	})
 })
 
-describe("room for wide nodes", () => {
-	/** Pairs of nodes whose pills overlap. */
-	const pills = (g: Graph) => {
-		let n = 0
-		for (let i = 0; i < g.nodeEnd; i++)
-			for (let j = i + 1; j < g.nodeEnd; j++)
-				if (Math.abs(g.x[i] - g.x[j]) < g.hw[i] + g.hw[j] && Math.abs(g.y[i] - g.y[j]) < g.hh[i] + g.hh[j])
-					n++
-		return n
-	}
-	it("a hub's many wide leaves sit around it without overlapping", () => {
+describe("room for titled circles", () => {
+	it("a hub's many titled leaves sit around it without overlapping", () => {
 		for (const seed of [1, 2]) {
 			const r = rng(seed)
 			const g = new Graph()
 			const hub = g.addNode(0, 0)
 			for (let k = 0; k < 17; k++) {
 				const i = g.addNode((r() - 0.5) * 400, (r() - 0.5) * 400)
-				g.hw[i] = 50 + r() * 20
+				g.title[i] = `Neighbour ${k} of a busy hub`
 				g.addLink(hub, i, Link.Group)
 			}
 			const s = new Simulation(g)
 			for (let k = 0; k < 3600; k++) s.step(STEP)
-			expect(pills(g)).toBe(0)
+			expect(metrics(g).overlap).toBe(0)
 		}
 	})
-	it("a very wide node does not cover its neighbour", () => {
+	it("a titled circle does not cover its neighbour", () => {
 		const g = new Graph()
 		const a = g.addNode(0, 0)
-		g.hw[a] = 150
+		g.title[a] = "A long title in a group"
 		const b = g.addNode(60, -40)
 		const c = g.addNode(-20, 200)
-		g.hw[c] = 140
+		g.title[c] = "A dependency with a long title"
 		g.addLink(a, b, Link.Group)
 		g.addLink(a, c, Link.Depends)
 		const s = new Simulation(g)
 		for (let k = 0; k < 2400; k++) s.step(STEP)
-		expect(pills(g)).toBe(0)
+		expect(metrics(g).overlap).toBe(0)
 	})
 })
 

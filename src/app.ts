@@ -1,6 +1,6 @@
 import { type Config, config } from "./core/config"
 import { clampZoom, type Doc, LIMITS, load, toDoc, type View } from "./core/doc"
-import { F, Graph, Link, NODE_SIZE } from "./core/graph"
+import { F, Graph, Link } from "./core/graph"
 import { History } from "./core/history"
 import { Simulation } from "./core/physics"
 
@@ -9,9 +9,6 @@ export type Fx =
 	| { k: "poof"; x: number; y: number; c: number; t0: number; d: number }
 	| { k: "ring"; i: number; t0: number; d: number }
 	| { k: "link"; a: number; b: number; t0: number; d: number }
-
-/** Half width of a node's shape for its content; supplied by the view, which knows fonts. */
-export type Measure = (title: string, icon: string) => number
 
 export const now = () => performance.now()
 
@@ -39,11 +36,7 @@ export class App {
 
 	// transient interaction state, drawn by the renderer
 
-	/** A node just placed and selected, not chosen since: a tap on empty space places the next one. */
-	fresh = -1
-	/** The undo step that placed `fresh`: it is the last step while `history.pushes` is still this. */
-	placedAt = -1
-	/** Nodes the view keeps in sight while they settle: a group after a link, a node being named. */
+	/** Nodes the view keeps in sight while they settle: a group after a link. */
 	follow: number[] = []
 	hoverLink = -1
 	/** The node under the mouse: named when zoomed too far out for labels. */
@@ -70,10 +63,7 @@ export class App {
 	/** Which canvas is shown (see Snapshot). */
 	private canvas = 0
 
-	constructor(
-		private measure: Measure,
-		cfg: Partial<Config> = {},
-	) {
+	constructor(cfg: Partial<Config> = {}) {
 		this.cfg = config(cfg)
 		this.sim = new Simulation(this.g, this.cfg)
 		this.sim.onTear = (e) => {
@@ -174,12 +164,11 @@ export class App {
 	replace(doc: Doc, keep = false) {
 		load(this.g, doc)
 		this.sim.freeze() // a loaded layout stays as it was: only what changes later moves
-		this.refit()
 		if (doc.view && !keep) Object.assign(this.view, doc.view)
 		for (const i of this.selNodes) if (!keep || !this.g.alive(i)) this.selNodes.delete(i)
 		this.selLinks.clear()
 		this.born.clear()
-		this.candidate = this.hoverLink = this.hoverNode = this.fresh = -1
+		this.candidate = this.hoverLink = this.hoverNode = -1
 		this.follow = []
 		this.editKey = "" // a title edit recorded against the old document goes on as its own step
 		this.ghost = []
@@ -256,23 +245,6 @@ export class App {
 		this.moved()
 	}
 
-	/** Sizes every node to its content, e.g. once a font has loaded; returns those whose size changed. */
-	refit() {
-		const changed: number[] = []
-		for (let i = 0; i < this.g.nodeEnd; i++) if (this.g.alive(i) && this.fit(i)) changed.push(i)
-		this.dirty = true
-		return changed
-	}
-
-	/** Sizes a node to its content; true if its size changed. */
-	fit(i: number) {
-		const g = this.g
-		const w = g.hw[i]
-		g.hh[i] = NODE_SIZE / 2
-		g.hw[i] = Math.max(NODE_SIZE / 2, this.measure(g.title[i], g.icon[i]))
-		return g.hw[i] !== w
-	}
-
 	/** Places a node and selects it; -1 if the canvas is full (LIMITS: a fuller one could not be loaded). */
 	addNode(x: number, y: number) {
 		if (this.g.nodeCount >= LIMITS.nodes) return -1
@@ -281,9 +253,6 @@ export class App {
 		this.born.set(i, now())
 		this.wake([i]) // a linked node it was placed on makes room
 		this.select([i])
-		this.fresh = i
-		this.placedAt = this.history.pushes
-		this.editKey = `title:${i}` // naming it right away is part of placing it: one undo step
 		this.emit()
 		return i
 	}
@@ -371,14 +340,13 @@ export class App {
 		this.emit()
 	}
 
-	/** Names node `i`; a `draft` (a name still being typed) records no undo step. */
-	setTitle(i: number, title: string, draft = false) {
+	setTitle(i: number, title: string) {
 		const t = clip(title.trim(), LIMITS.title).trimEnd() // spaces around a name are typos; the field keeps them while typing
 		if (this.g.title[i] === t) return
-		if (!draft) this.commit(`title:${i}`)
+		this.commit(`title:${i}`)
+		const radius = this.g.radius(i)
 		this.g.title[i] = t
-		this.fit(i)
-		this.wake([i])
+		if (this.g.radius(i) !== radius) this.wake([i])
 		this.emit()
 	}
 
@@ -386,9 +354,9 @@ export class App {
 		const ic = icon.length <= LIMITS.icon ? icon : ""
 		if (this.g.icon[i] === ic) return
 		this.commit()
+		const radius = this.g.radius(i)
 		this.g.icon[i] = ic
-		this.fit(i)
-		this.wake([i])
+		if (this.g.radius(i) !== radius) this.wake([i])
 		this.emit()
 	}
 
@@ -400,15 +368,8 @@ export class App {
 		this.emit()
 	}
 
-	/** Adding to a selection: a fresh node isn't part of it. */
-	private unfresh() {
-		this.selNodes.delete(this.fresh)
-		this.fresh = -1
-	}
-
 	select(nodes: Iterable<number>, links: Iterable<number> = []) {
 		this.seal()
-		this.fresh = -1
 		this.selNodes.clear()
 		this.selLinks.clear()
 		for (const i of nodes) this.selNodes.add(i)
@@ -419,20 +380,19 @@ export class App {
 	/** Adds node `i` to the selection, last: a placed node stays in it (the keyboard's Shift+arrows). */
 	extend(i: number) {
 		this.seal()
-		this.fresh = -1
 		this.selNodes.delete(i)
 		this.selNodes.add(i)
 		this.emit(false)
 	}
 
 	toggleNode(i: number) {
-		this.unfresh()
+		this.seal()
 		if (!this.selNodes.delete(i)) this.selNodes.add(i)
 		this.emit(false)
 	}
 
 	toggleLink(e: number) {
-		this.unfresh()
+		this.seal()
 		if (!this.selLinks.delete(e)) this.selLinks.add(e)
 		this.emit(false)
 	}

@@ -11,20 +11,14 @@ export function toSegment(px: number, py: number, ax: number, ay: number, bx: nu
 	return Math.hypot(px - ax - t * dx, py - ay - t * dy)
 }
 
-/** Distance from a point to a node's outline (negative inside). Nodes are stadiums: circles stretched wide. */
+/** Distance from a point to a node's outline (negative inside). */
 export function toNode(g: Graph, i: number, x: number, y: number) {
-	const flat = g.hw[i] - g.hh[i]
-	return toSegment(x, y, g.x[i] - flat, g.y[i], g.x[i] + flat, g.y[i]) - g.hh[i]
+	return Math.hypot(x - g.x[i], y - g.y[i]) - g.radius(i)
 }
 
-/** Gap between two nodes' outlines, approximating both as stadiums. */
+/** Gap between two nodes' outlines. */
 export function gap(g: Graph, i: number, j: number) {
-	const fi = g.hw[i] - g.hh[i]
-	const fj = g.hw[j] - g.hh[j]
-	// closest x on each node's centre segment to the other node
-	const xi = Math.max(g.x[i] - fi, Math.min(g.x[i] + fi, g.x[j]))
-	const xj = Math.max(g.x[j] - fj, Math.min(g.x[j] + fj, xi))
-	return Math.max(0, Math.hypot(xi - xj, g.y[i] - g.y[j]) - g.hh[i] - g.hh[j])
+	return Math.max(0, Math.hypot(g.x[i] - g.x[j], g.y[i] - g.y[j]) - g.radius(i) - g.radius(j))
 }
 
 const cross = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) =>

@@ -176,16 +176,26 @@ export async function settle(page: Page) {
 
 /** Places nodes by clicking empty canvas; returns their ids. */
 export async function place(page: Page, points: [number, number][]) {
-	const before = (await state(page)).nodes.length
+	const ids: number[] = []
 	for (const [x, y] of points) {
-		const n = (await state(page)).nodes.length
+		const before = await state(page)
+		if (before.sel.length || before.selLinks.length) await page.mouse.click(x, y)
 		await page.mouse.click(x, y)
-		// a click with a chosen selection only deselects
-		if ((await state(page)).nodes.length === n) await page.mouse.click(x, y)
+		const after = await state(page)
+		expect(after.nodes.length).toBe(before.nodes.length + 1)
+		expect(after.sel).toHaveLength(1)
+		ids.push(after.sel[0])
 	}
-	const s = await state(page)
-	expect(s.nodes.length).toBe(before + points.length)
-	return s.nodes.slice(before)
+	return ids
+}
+
+/** Edits the selected node's title through its sheet and returns to the canvas. */
+export async function titleNode(page: Page, title: string) {
+	await page.keyboard.press("Enter")
+	const field = page.getByRole("textbox", { name: "Title" })
+	await expect(field).toBeFocused()
+	await field.fill(title)
+	await field.press("Escape")
 }
 
 /** Links `a` to `b` by dragging a next to b. */

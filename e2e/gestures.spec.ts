@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 import { DOUBLE_TAP } from "../src/timing"
-import { at, drag, FRAME, link, open, place, ready, settle, state, tick } from "./helpers"
+import { at, drag, FRAME, link, open, place, ready, settle, state, tick, titleNode } from "./helpers"
 
 test.beforeEach(async ({ page }) => {
 	const errors = await open(page)
@@ -14,8 +14,6 @@ test("tap places a node; with a selection, the first tap only deselects", async 
 	await expect(page.locator("#hint")).toHaveClass(/show/)
 	const [a] = await place(page, [[600, 400]])
 	await expect(page.locator("#hint")).not.toHaveClass(/show/)
-	const p = await at(page, a)
-	await page.mouse.click(p.x, p.y)
 	expect((await state(page)).sel).toEqual([a])
 	await page.mouse.click(300, 300)
 	expect((await state(page)).nodes).toHaveLength(1)
@@ -24,39 +22,26 @@ test("tap places a node; with a selection, the first tap only deselects", async 
 	expect((await state(page)).nodes).toHaveLength(2)
 })
 
-test("fast capture: tap, type a name, tap again for the next idea", async ({ page }) => {
-	await page.mouse.click(400, 300)
-	await page.keyboard.type("Alpha")
-	await page.mouse.click(300, 600) // the sheet is open on the right
-	await page.keyboard.type("Beta")
-	const s = await state(page)
-	expect(s.nodes).toHaveLength(2)
-	expect(await page.evaluate(() => [window.think.app.g.title[0], window.think.app.g.title[1]])).toEqual([
-		"Alpha",
-		"Beta",
-	])
-	expect(s.sel).toEqual([s.nodes[1]])
-	expect(s.view).toEqual({ x: 0, y: 0, z: 1 }) // naming in place: the canvas does not move
-	await expect(page.locator("#sheet")).toBeHidden()
-})
-
-test("a just placed node drags at once; a click on the selected node renames it", async ({ page }) => {
+test("a just placed node drags at once; a single click never starts editing", async ({ page }) => {
 	await page.mouse.click(400, 300)
 	await drag(page, { x: 400, y: 300 }, { x: 600, y: 450 }, 10)
 	expect((await state(page)).nodes).toHaveLength(1)
 	const p = await at(page, 0)
 	expect([Math.round(p.x), Math.round(p.y)]).toEqual([600, 450])
 	await page.mouse.click(p.x, p.y)
-	await expect(page.locator(".namer")).toBeFocused()
-	await page.keyboard.insertText("Pasted Ünï") // as paste or an IME delivers text: no key events
-	await page.keyboard.press("Enter")
-	expect(await page.evaluate(() => window.think.app.g.title[0])).toBe("Pasted Ünï")
+	await page.mouse.click(300, 300) // deselect between two quick taps on the same node
+	await page.mouse.click(p.x, p.y)
+	await page.keyboard.type("Idea")
+	await expect(page.getByRole("textbox")).not.toBeVisible()
+	await expect(page.locator("#sheet")).toBeHidden()
+	expect(await page.evaluate(() => window.think.app.g.title[0])).toBe("")
 })
 
 test("holding Backspace clears a name but keeps the node; Delete mid-press does nothing", async ({
 	page,
 }) => {
 	await page.mouse.click(400, 300)
+	await page.keyboard.press("Enter")
 	await page.keyboard.type("ab")
 	for (let k = 0; k < 6; k++) await page.keyboard.down("Backspace") // held: repeats
 	await page.keyboard.up("Backspace")
@@ -73,11 +58,10 @@ test("holding Backspace clears a name but keeps the node; Delete mid-press does 
 	expect((await state(page)).nodes).toHaveLength(1)
 })
 
-test("keyboard only: N places, typing names, arrows move between nodes", async ({ page }) => {
+test("keyboard only: N places, Enter edits, arrows move between nodes", async ({ page }) => {
 	for (const t of ["One", "Two", "Three"]) {
 		await page.keyboard.press("n")
-		await page.keyboard.type(t)
-		await page.keyboard.press("Enter")
+		await titleNode(page, t)
 	}
 	const titles = () => page.evaluate(() => [...window.think.app.g.title.slice(0, 3)])
 	expect(await titles()).toEqual(["One", "Two", "Three"])
@@ -90,18 +74,14 @@ test("keyboard only: N places, typing names, arrows move between nodes", async (
 	expect(before).toHaveLength(1)
 	await page.keyboard.press("Delete")
 	expect((await state(page)).nodes).toHaveLength(2)
-	// typing on an untitled node names it, even starting with N; Shift+arrows add to the selection, the
-	// placed node included; L links it to the node added last
+	// Shift+arrows include the placed node; L links to the last added.
 	await page.keyboard.press("n")
-	await page.keyboard.press("Enter")
-	await page.keyboard.type("nope")
-	await page.keyboard.press("Enter")
+	await titleNode(page, "nope")
 	expect((await state(page)).nodes).toHaveLength(3)
 	expect(await page.evaluate(() => window.think.app.g.title.includes("nope"))).toBe(true)
 	await page.keyboard.press("n")
 	expect((await state(page)).nodes).toHaveLength(4)
-	await page.keyboard.type("Four")
-	await page.keyboard.press("Enter")
+	await titleNode(page, "Four")
 	for (const k of ["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown"]) {
 		await page.keyboard.press(`Shift+${k}`)
 		if ((await sel()).length === 2) break
@@ -219,15 +199,14 @@ test("Escape during a blade swipe puts the cut links back", async ({ page }) => 
 
 test("a double click on the selected node opens it", async ({ page }) => {
 	const [a] = await place(page, [[500, 300]])
-	await page.keyboard.type("Alpha")
-	await page.keyboard.press("Enter")
+	await titleNode(page, "Alpha")
 	await tick(page, DOUBLE_TAP) // the click that placed it is long past
 	const p = await at(page, a)
 	await page.mouse.dblclick(p.x, p.y)
 	await expect(page.locator("#sheet")).toBeVisible()
 })
 
-test("an unlinked node dropped on the bin is deleted; linked nodes get no bin", async ({ page }) => {
+test("loose and linked nodes can be binned; undo restores placement and incident links", async ({ page }) => {
 	const [a] = await place(page, [[500, 300]])
 	const p = await at(page, a)
 	await page.mouse.move(p.x, p.y)
@@ -244,22 +223,23 @@ test("an unlinked node dropped on the bin is deleted; linked nodes get no bin", 
 	// undo brings it back at its original place, in one step
 	await page.locator("#undo").click()
 	expect((await state(page)).nodes).toEqual([a])
+	expect(await at(page, a)).toEqual(p)
 	const hub = await star(page)
+	const before = await state(page)
 	const q = await at(page, hub)
 	await page.mouse.move(q.x, q.y)
 	await page.mouse.down()
-	await page.mouse.move(q.x + 20, q.y, { steps: 3 })
-	await expect(page.locator("#trash")).not.toHaveClass(/show/)
+	await page.mouse.move(q.x + 20, q.y)
+	await tick(page, FRAME)
+	await expect(page.locator("#trash")).toHaveClass(/show/)
+	await page.mouse.move(600, 800 - 64)
 	await page.mouse.up()
-	// a linked node yanked loose on its way to the bin is not binned
-	const s = await state(page)
-	const leaf = s.links[0].find((i: number) => i !== hub) as number
-	const l = await at(page, leaf)
-	await page.mouse.move(l.x, l.y)
-	await page.mouse.down()
-	await page.mouse.move(600, 800 - 64, { steps: 3 })
-	await page.mouse.up()
-	expect((await state(page)).nodes).toHaveLength(s.nodes.length)
+	expect((await state(page)).nodes).toEqual(before.nodes.filter((i) => i !== hub))
+	expect((await state(page)).links).toEqual([])
+	await page.locator("#undo").click()
+	expect((await state(page)).links).toEqual(before.links)
+	const restored = await at(page, hub)
+	expect(Math.hypot(restored.x - q.x, restored.y - q.y)).toBeLessThan(1)
 })
 
 test("drag and link is one undo step", async ({ page }) => {
@@ -518,16 +498,15 @@ test("every delete and blade cut says so, with Undo", async ({ page }) => {
 	await expect(page.locator("#toast")).not.toHaveClass(/show/)
 })
 
-test("an arrow from a new node's empty name moves on without leaving a blank behind", async ({ page }) => {
-	const [a] = await place(page, [[400, 400]])
-	await page.keyboard.type("Kept")
-	await page.keyboard.press("Enter")
-	await place(page, [[800, 400]]) // a new node, its name open
+test("an arrow from a new node moves selection without removing either idea", async ({ page }) => {
+	const [a, b] = await place(page, [
+		[400, 400],
+		[800, 400],
+	])
 	await page.keyboard.press("ArrowLeft")
 	const s = await state(page)
-	expect(s.nodes).toEqual([a])
+	expect(s.nodes).toEqual([a, b])
 	expect(s.sel).toEqual([a])
-	await page.keyboard.press("Space") // in an empty name a space does nothing at all
 })
 
 test("a group drag links to the node nearest the one in hand", async ({ page }) => {
@@ -537,7 +516,6 @@ test("a group drag links to the node nearest the one in hand", async ({ page }) 
 		[300, 600],
 		[700, 600],
 	])
-	await page.keyboard.press("Enter") // keeps the last one, unnamed
 	await page.evaluate(
 		([a, b]) => {
 			const { app } = window.think
@@ -566,8 +544,7 @@ test("the help card closes with its own button", async ({ page }) => {
 test("find selects the matches in names and notes and shows them; Escape goes back", async ({ page }) => {
 	for (const t of ["Budget", "Plan", "Budget review"]) {
 		await page.keyboard.press("n")
-		await page.keyboard.type(t)
-		await page.keyboard.press("Enter")
+		await titleNode(page, t)
 	}
 	await page.evaluate(() => window.think.app.setNote(1, "the budget is tight"))
 	const before = (await state(page)).sel
@@ -610,7 +587,6 @@ test("nudging a node beside another links nothing; closing in on it does", async
 		[500, 400],
 		[610, 400],
 	])
-	await page.keyboard.press("Enter")
 	const pa = await at(page, a)
 	await drag(page, pa, { x: pa.x + 22, y: pa.y })
 	expect((await state(page)).links).toHaveLength(0)

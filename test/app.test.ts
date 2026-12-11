@@ -3,7 +3,7 @@ import { App } from "../src/app"
 import { type Doc, LIMITS, parseDoc, toDoc } from "../src/core/doc"
 import { generate } from "./gen"
 
-const app = () => new App((title) => 30 + title.length * 7)
+const app = () => new App()
 let big: Doc | undefined
 /** A 600-node canvas, settled once for every test that needs one, loaded as it was left. */
 function settledBig() {
@@ -20,16 +20,13 @@ function settledBig() {
 }
 
 describe("app", () => {
-	it("a placed node is selected, but not as a selection you chose", () => {
+	it("placement selects the node; extending selection keeps it", () => {
 		const a = app()
 		const n = a.addNode(0, 0)
-		expect([[...a.selNodes], a.fresh]).toEqual([[n], n])
 		const m = a.addNode(200, 0)
-		expect([[...a.selNodes], a.fresh]).toEqual([[m], m])
-		a.toggleNode(n) // adding to it: the fresh node is not part of it
-		expect([[...a.selNodes], a.fresh]).toEqual([[n], -1])
-		a.select([m])
-		expect(a.fresh).toBe(-1)
+		expect([...a.selNodes]).toEqual([m])
+		a.toggleNode(n)
+		expect([...a.selNodes]).toEqual([m, n])
 	})
 	it("a hub holds while leaves dropped on one side of it find their places", () => {
 		const a = app()
@@ -48,7 +45,7 @@ describe("app", () => {
 		for (let k = 0; k < 14; k++) {
 			const i = a.addNode(0, 20 * ((k % 3) - 1))
 			a.setTitle(i, `Leaf number ${k}`)
-			a.g.x[i] = a.g.x[hub] + a.g.hw[hub] + a.g.hw[i] + 8 // dropped just beside it, on the right
+			a.g.x[i] = a.g.x[hub] + a.g.radius(hub) + a.g.radius(i) + 8 // dropped just beside it, on the right
 			a.sim.plant([i]) // as a drop does
 			a.link([i], hub, false)
 			settle()
@@ -90,7 +87,7 @@ describe("app", () => {
 		}
 		expect(moved).toBeLessThan(40) // held for 1 s only: 66
 	})
-	it("spaces around a name are dropped, as typed: from the sheet as from the namer", () => {
+	it("spaces around a name are dropped, as typed in the sheet", () => {
 		const a = app()
 		const n = a.addNode(0, 0)
 		for (const t of [" ", " Id", " Idea ", " Idea x"]) a.setTitle(n, t)
@@ -98,7 +95,7 @@ describe("app", () => {
 		a.setTitle(n, `${"a".repeat(LIMITS.title - 1)} b`) // cut at the limit: no space left at its end
 		expect(a.g.title[n]).toBe("a".repeat(LIMITS.title - 1))
 	})
-	it("naming a new node is part of placing it; a later edit is its own step", () => {
+	it("placement and each title edit undo separately", () => {
 		const a = app()
 		const n = a.addNode(0, 0)
 		for (const t of ["I", "Id", "Idea"]) a.setTitle(n, t)
@@ -106,6 +103,8 @@ describe("app", () => {
 		a.setTitle(n, "Idea!")
 		a.undo()
 		expect(a.g.title[n]).toBe("Idea")
+		a.undo()
+		expect([a.g.nodeCount, a.g.title[n]]).toEqual([1, ""])
 		a.undo()
 		expect(a.g.nodeCount).toBe(0)
 		expect(a.history.canUndo).toBe(false)
@@ -156,19 +155,6 @@ describe("app", () => {
 		const empty = app() // nothing to show: the view stays
 		empty.showAll(400, 800, undefined, 0.6)
 		expect(empty.view).toEqual({ x: 0, y: 0, z: 1 })
-	})
-	it("a name typed as a draft records nothing; done, one step", () => {
-		const a = app()
-		const n = a.addNode(0, 0)
-		a.setTitle(n, "Idea")
-		a.seal()
-		const depth = a.history.depth
-		a.setTitle(n, "Idea!", true)
-		expect(a.history.depth).toBe(depth)
-		a.setTitle(n, "Idea", true) // as the namer ends it: back, then the name, recorded
-		a.setTitle(n, "Idea!")
-		a.undo()
-		expect([a.g.title[n], a.history.depth]).toEqual(["Idea", depth])
 	})
 	it("choosing what is chosen already records nothing", () => {
 		const a = app()

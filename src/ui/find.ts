@@ -6,7 +6,7 @@ import { h } from "./dom"
  * through the matches one by one. Enter keeps that selection, Escape goes back to the one before, view included.
  */
 export class Finder {
-	private before = { sel: [] as number[], view: { x: 0, y: 0, z: 1 } }
+	private before = { nodes: [] as number[], links: [] as [number, number][], view: { x: 0, y: 0, z: 1 } }
 	/** The query matches nothing: Enter has nothing to keep. */
 	private none = false
 	private found: number[] = []
@@ -47,7 +47,13 @@ export class Finder {
 
 	open() {
 		const { app } = this
-		this.before = { sel: [...app.selNodes], view: { ...app.view } }
+		if (this.el.hidden)
+			this.before = {
+				nodes: [...app.selNodes],
+				// A link slot can be recycled while Find is open; its endpoint pair identifies the relation.
+				links: [...app.selLinks].map((e) => [app.g.a[e], app.g.b[e]]),
+				view: { ...app.view },
+			}
 		this.el.hidden = false
 		this.input.focus()
 		this.input.select()
@@ -88,7 +94,10 @@ export class Finder {
 	/** The selection from before finding, of what still exists; and the view, if `view`. */
 	private back(view: boolean) {
 		const { app } = this
-		app.select(this.before.sel.filter((i) => app.g.alive(i)))
+		app.select(
+			this.before.nodes.filter((i) => app.g.alive(i)),
+			this.before.links.map(([a, b]) => app.g.linkBetween(a, b)).filter((e) => e >= 0),
+		)
 		if (!view) return
 		Object.assign(app.view, this.before.view)
 		app.moved()

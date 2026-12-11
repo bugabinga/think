@@ -1,4 +1,4 @@
-import { F, type Graph, type Link } from "./graph"
+import { F, type Graph, LINK_NAMES, type Link } from "./graph"
 
 /**
  * The serialised canvas, used for undo history, local persistence and share links.
@@ -93,7 +93,7 @@ export function parseDoc(input: unknown): Doc | null {
 	for (const r of d.links as unknown[]) {
 		if (!Array.isArray(r) || r.length !== 3) return null
 		const [a, b, t] = r
-		if (!ids.has(a) || !ids.has(b) || a === b || !isInt(t, 0, 4)) return null
+		if (!ids.has(a) || !ids.has(b) || a === b || !isInt(t, 0, LINK_NAMES.length)) return null
 	}
 	if (d.view !== undefined) {
 		const v = d.view as Record<string, unknown>
@@ -117,12 +117,18 @@ export function parseDoc(input: unknown): Doc | null {
 			return !pairs.has(k) && !!pairs.add(k)
 		}),
 	}
-	// ids are slots: sparse ones would make every pass over the canvas long. A doc saved here never is
-	// (freed slots are reused), so only a crafted one is renumbered.
-	if (top >= 2 * ids.size + 64) {
-		const to = new Map([...ids].map((id, k) => [id, k]))
-		doc.nodes = doc.nodes.map(([id, ...r]) => [to.get(id), ...r] as NodeRec)
-		doc.links = doc.links.map(([a, b, t]) => [to.get(a), to.get(b), t] as LinkRec)
+	// Deleting most of a full canvas can leave even a single live native slot near LIMITS.nodes.
+	// Keep every native id. Fit larger imported ids into unused slots to bound all graph scans.
+	if (top >= LIMITS.nodes) {
+		const to = new Map<number, number>()
+		let free = 0
+		for (const row of doc.nodes) {
+			if (row[0] < LIMITS.nodes) continue
+			while (ids.has(free)) free++
+			to.set(row[0], free)
+			row[0] = free++
+		}
+		doc.links = doc.links.map(([a, b, t]) => [to.get(a) ?? a, to.get(b) ?? b, t])
 	}
 	if (d.view) {
 		const { x, y, z } = d.view as View

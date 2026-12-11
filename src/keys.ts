@@ -2,16 +2,11 @@ import { type App, SAFE } from "./app"
 import { clampZoom } from "./core/doc"
 import { deleteSelected } from "./ui/toast"
 
-/** The keyboard's commands on the canvas: placing, naming, moving between and linking nodes, undo. */
-
-/** What a key command may ask of the pointer side: it owns the screen and the naming. */
 export interface KeyHost {
 	w: number
 	h: number
-	/** A new node at (x, y); -1 if there is no room. */
-	place(x: number, y: number): number
-	name(node: number, text?: string): void
-	open(node: number): void
+	place(x: number, y: number): void
+	open(): void
 	find(): void
 	help(): void
 }
@@ -20,19 +15,9 @@ export interface KeyHost {
 export function keyCommand(app: App, ev: KeyboardEvent, host: KeyHost): boolean {
 	const k = ev.key.toLowerCase()
 	const mod = ev.metaKey || ev.ctrlKey
-	const one =
-		app.selNodes.size === 1 && !app.selLinks.size ? (app.selNodes.values().next().value as number) : -1
-	const printable = ev.key.length === 1 && ev.key !== " " && !mod && !ev.altKey
-	if (one >= 0 && printable && !app.g.title[one]) {
-		reveal(app, host.w, host.h, one) // typing on an untitled node names it, even a name starting with N
-		host.name(one, ev.key)
-	} else if (k === "n" && printable) {
-		const i = host.place(...freeSpot(app))
-		if (i >= 0) host.name(i)
-	} else if (one >= 0 && ev.key === "F2") {
-		reveal(app, host.w, host.h, one) // rename in place
-		host.name(one)
-	} else if (one >= 0 && ev.key === "Enter") host.open(one)
+	const one = app.selNodes.size === 1 && !app.selLinks.size
+	if (k === "n" && !mod && !ev.altKey) host.place(...freeSpot(app))
+	else if (one && (ev.key === "Enter" || ev.key === "F2")) host.open()
 	else if ((mod && k === "f") || (k === "/" && !mod)) host.find()
 	else if (ev.key === "?" && !mod) host.help()
 	else if (mod && k === "z") ev.shiftKey ? app.redo() : app.undo()
@@ -68,7 +53,7 @@ export function freeSpot(app: App): [number, number] {
 		const y = view.y + Math.sin(a) * 40 * Math.sqrt(k)
 		let free = true
 		for (let i = 0; i < g.nodeEnd && free; i++)
-			if (g.alive(i) && Math.abs(g.x[i] - x) < g.hw[i] + 90 && Math.abs(g.y[i] - y) < g.hh[i] + 90)
+			if (g.alive(i) && Math.abs(g.x[i] - x) < g.radius(i) + 90 && Math.abs(g.y[i] - y) < g.radius(i) + 90)
 				free = false
 		if (free || k > 400) return [x, y]
 	}
@@ -104,8 +89,8 @@ export function step(app: App, w: number, h: number, dir: Dir, extend = false) {
 /** Brings node `i` into a `w`×`h` view, all of it clear of its edges, if it is not there yet. */
 export function reveal(app: App, w: number, h: number, i: number) {
 	const { g, view } = app
-	const mx = (w / 2 - SAFE[0]) / view.z - g.hw[i]
-	const my = (h / 2 - SAFE[1]) / view.z - g.hh[i]
+	const mx = (w / 2 - SAFE[0]) / view.z - g.radius(i)
+	const my = (h / 2 - SAFE[1]) / view.z - g.radius(i)
 	if (Math.abs(g.x[i] - view.x) > mx || Math.abs(g.y[i] - view.y) > my) {
 		view.x = g.x[i]
 		view.y = g.y[i]

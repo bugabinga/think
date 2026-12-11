@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 import { SAVE_DELAY, STORE_PATIENCE, VIEW_SAVE_EVERY } from "../src/timing"
-import { at, FRAME, link, open, place, ready, saved, settle, state, tick } from "./helpers"
+import { at, FRAME, link, open, place, ready, saved, settle, state, tick, titleNode } from "./helpers"
 
 let errors: string[]
 test.beforeEach(async ({ page }) => {
@@ -36,14 +36,13 @@ test("link types and direction are set in the toolbar, with one undo step each",
 	expect((await state(page)).links).toEqual([[b, a, 0]])
 })
 
-test("the sheet edits title, icon and notes; titles widen the node", async ({ page }) => {
+test("the sheet edits title, icon and notes; titles have room inside the circle", async ({ page }) => {
 	const [a] = await place(page, [[500, 400]])
-	await page.keyboard.press("Enter") // ends naming the new node
 	await page.keyboard.press("Enter") // opens it
 	const title = page.getByRole("textbox", { name: "Title" })
 	await expect(title).toBeFocused()
 	await title.fill("A rather long title for a node")
-	expect(await page.evaluate((a) => window.think.app.g.hw[a], a)).toBeGreaterThan(80)
+	expect(await page.evaluate((a) => window.think.app.g.radius(a), a)).toBeGreaterThan(26)
 	// one undo step for the whole title
 	await title.press("Enter")
 	await page.locator("#undo").click()
@@ -54,6 +53,7 @@ test("the sheet edits title, icon and notes; titles widen the node", async ({ pa
 	await page.getByRole("searchbox", { name: "Search icons" }).fill("rocket")
 	await page.getByRole("option").first().click()
 	expect(await page.evaluate((a) => window.think.app.g.icon[a], a)).toBe("emoji:🚀")
+	await expect(title).toHaveValue("A rather long title for a node")
 	await expect(page.getByRole("button", { name: "Icon" })).toBeFocused() // focus stays in the sheet
 	const count = (await state(page)).nodes.length
 	await page.keyboard.press("n") // a canvas key: nothing here
@@ -220,85 +220,33 @@ test("large canvases are shared through the server", async ({ page, context }) =
 	errors = errors.filter((e) => !e.includes("404") && !e.includes("503"))
 })
 
-test("typing on a selected untitled node names it", async ({ page }) => {
+test("Escape deselects a blank idea; title and placement undo separately", async ({ page }) => {
 	const [a] = await place(page, [[600, 400]])
-	const p = await at(page, a)
-	await page.mouse.click(p.x, p.y)
-	await page.keyboard.type("Idea")
-	await expect(page.locator(".namer")).toHaveValue("Idea") // named in place, the sheet stays shut
-	await expect(page.locator("#sheet")).toBeHidden()
-	const title = () => page.evaluate((i) => window.think.app.g.title[i], a)
-	expect(await title()).toBe("Idea")
-	// one undo step for the whole title
-	await page.keyboard.press("Enter")
+	await page.keyboard.press("Escape")
+	expect((await state(page)).sel).toEqual([])
+	expect((await state(page)).nodes).toEqual([a])
+	await page.mouse.click(600, 400)
+	await page.keyboard.press("F2")
+	const title = page.getByRole("textbox", { name: "Title" })
+	await expect(title).toBeFocused()
+	await page.keyboard.insertText(" Pasted Ünï ")
+	await title.press("Escape")
+	const value = () => page.evaluate((i) => window.think.app.g.title[i], a)
+	expect(await value()).toBe("Pasted Ünï")
 	await page.keyboard.press("Control+z")
-	expect(await title()).toBe("")
+	expect(await value()).toBe("")
+	expect((await state(page)).nodes).toEqual([a])
+	await page.keyboard.press("Control+z")
+	expect((await state(page)).nodes).toEqual([])
 })
 
-test("Escape takes a new node back; F2 renames; Ctrl+Z in a new node's name takes back node and name", async ({
-	page,
-}) => {
-	const nodes = async () => (await state(page)).nodes.length
+test("clearing a title keeps the node; Esc in notes leaves the sheet open", async ({ page }) => {
 	await page.mouse.click(600, 400)
-	await page.keyboard.type("Idea")
-	await page.keyboard.press("Escape")
-	expect(await nodes()).toBe(0)
-	expect(await page.evaluate(() => window.think.app.history.depth)).toBe(0) // nothing to undo either
-	// so too where a node was named, kept and deleted before: the new one only shares its id
-	await page.mouse.click(600, 400)
-	await page.keyboard.type("Alpha")
 	await page.keyboard.press("Enter")
-	await page.keyboard.press("Delete")
-	await page.mouse.click(600, 400)
-	await page.keyboard.press("Escape")
-	expect(await nodes()).toBe(0)
-	await page.mouse.click(600, 400)
-	await page.keyboard.press("Enter") // a node with no name, on purpose
-	const a = (await state(page)).nodes[0]
-	const title = () => page.evaluate((i) => window.think.app.g.title[i], a)
-	expect([await title(), await nodes()]).toEqual(["", 1])
-	// kept, it stays: a name typed and taken back leaves it as it was, and every step before it
-	await page.locator(".swatch").nth(2).click()
-	const depth = await page.evaluate(() => window.think.app.history.depth)
-	await page.keyboard.type("x")
-	await page.keyboard.press("Escape")
-	expect([await title(), await nodes()]).toEqual(["", 1])
-	expect(
-		await page.evaluate((i) => [window.think.app.g.color[i], window.think.app.history.depth], a),
-	).toEqual([2, depth])
-	await page.keyboard.press("F2")
-	await page.keyboard.type("Kept")
-	await page.keyboard.press("Enter")
-	await page.keyboard.press("F2")
-	await expect(page.locator(".namer")).toHaveValue("Kept")
-	await page.keyboard.type("!")
-	await page.keyboard.press("Escape")
-	expect(await title()).toBe("Kept")
-	await page.keyboard.press("F2")
-	await page.keyboard.type(" Spaced ")
-	await page.keyboard.press("Enter")
-	expect(await title()).toBe("Spaced") // spaces around a name are dropped
-	// a new node and its first name are one step
-	await place(page, [[300, 600]])
-	await page.keyboard.type("Gone")
-	expect(await nodes()).toBe(2)
-	await page.keyboard.press("Control+z")
-	await expect(page.locator(".namer")).toBeHidden()
-	expect(await nodes()).toBe(1)
-	expect(await title()).toBe("Spaced")
-})
-
-test("clearing a name in a rename never deletes the node; Esc in the notes leaves the sheet open", async ({
-	page,
-}) => {
-	await page.mouse.click(600, 400)
-	await page.keyboard.type("Beta")
-	await page.keyboard.press("Enter")
-	await page.keyboard.press("F2")
-	for (let k = 0; k < 6; k++) await page.keyboard.press("Backspace")
-	await page.keyboard.press("Enter")
+	const title = page.getByRole("textbox", { name: "Title" })
+	await title.fill("Beta")
+	await title.fill("")
 	expect((await state(page)).nodes).toHaveLength(1)
-	await page.keyboard.press("Enter") // opens the sheet
 	// a click on the sheet itself is no click on the canvas: its keys stay out of the canvas shortcuts
 	await page.locator("#sheet header").click({ position: { x: 4, y: 30 } })
 	await page.keyboard.press("Delete")
@@ -318,7 +266,6 @@ test("clearing a name in a rename never deletes the node; Esc in the notes leave
 test("the selection toolbar is one row on a mid-width window", async ({ page }) => {
 	await page.setViewportSize({ width: 768, height: 600 })
 	await page.mouse.click(400, 300)
-	await page.keyboard.press("Enter")
 	await expect(page.locator("#panel")).toHaveClass(/show/)
 	const box = await page.locator("#panel").boundingBox()
 	expect(box?.height).toBeLessThan(60)
@@ -338,8 +285,8 @@ test("when the clipboard refuses, the link is shown to copy by hand", async ({ p
 test("a long name typed at the screen's edge brings the view along", async ({ page }) => {
 	await page.setViewportSize({ width: 600, height: 800 })
 	await page.mouse.click(590, 400)
-	await page.keyboard.type("A rather long name for a node at the very edge of a narrow window")
 	await page.keyboard.press("Enter")
+	await page.keyboard.type("A rather long name for a node at the very edge of a narrow window")
 	await settle(page) // the view follows on the way
 	const right = await page.evaluate(() => {
 		const { app, renderer } = window.think
@@ -352,9 +299,8 @@ test("a long name typed at the screen's edge brings the view along", async ({ pa
 test("messages keep clear of the open sheet on a wide, short screen", async ({ page }) => {
 	await page.setViewportSize({ width: 768, height: 390 })
 	await page.mouse.click(300, 200)
-	await page.keyboard.type("Seen")
 	await page.keyboard.press("Enter")
-	await page.keyboard.press("Enter") // the sheet
+	await page.keyboard.type("Seen")
 	await expect(page.locator("#sheet")).toBeVisible()
 	await page.evaluate(() => {
 		const t = document.getElementById("toast") as HTMLElement
@@ -370,8 +316,7 @@ test("messages keep clear of the open sheet on a wide, short screen", async ({ p
 
 test("renaming a node at the screen's edge, zoomed in, brings it into view", async ({ page }) => {
 	await page.mouse.click(600, 400)
-	await page.keyboard.type("Edge case")
-	await page.keyboard.press("Enter")
+	await titleNode(page, "Edge case")
 	await page.evaluate(() => {
 		const { app } = window.think
 		const i = app.g.nodeEnd - 1
@@ -382,14 +327,17 @@ test("renaming a node at the screen's edge, zoomed in, brings it into view", asy
 	})
 	await page.keyboard.press("F2")
 	await tick(page, FRAME)
-	expect(((await page.locator(".namer").boundingBox()) as { x: number }).x).toBeGreaterThanOrEqual(0)
+	await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("Edge case")
+	const left = await page.evaluate(() => {
+		const { app, renderer } = window.think
+		return (app.g.x[0] - app.g.radius(0) - app.view.x) * app.view.z + renderer.w / 2
+	})
+	expect(left).toBeGreaterThanOrEqual(0)
 })
 
 test("with reduced motion nothing pops or flows; Space opens the notes like Enter", async ({ page }) => {
 	await page.emulateMedia({ reducedMotion: "reduce" })
 	await page.mouse.click(600, 400)
-	await page.keyboard.type("Calm")
-	await page.keyboard.press("Enter")
 	await tick(page, FRAME) // a frame drawn
 	expect(await page.evaluate(() => [window.think.app.born.size, window.think.app.fx.length])).toEqual([0, 0])
 	await expect(page.locator("#hint")).toBeHidden()
@@ -444,8 +392,6 @@ test("? opens and closes the help", async ({ page }) => {
 
 test("the help takes keys that work it, and Escape from anywhere closes it", async ({ page }) => {
 	await page.keyboard.press("n")
-	await page.keyboard.type("A")
-	await page.keyboard.press("Enter")
 	await page.locator("#canvas").focus()
 	await page.keyboard.press("?")
 	const before = await state(page)
@@ -463,13 +409,13 @@ test("the help takes keys that work it, and Escape from anywhere closes it", asy
 	await page.locator("#help-btn").focus()
 	await page.keyboard.press("Enter")
 	await expect(page.locator("#help")).toBeHidden()
-	// ? closes it from anywhere, even over an untitled node that ? would otherwise start naming
+	// ? closes it from anywhere, even with an untitled node selected
 	await page.keyboard.press("n")
 	await page.locator("#help-btn").click()
 	await page.evaluate(() => (document.activeElement as HTMLElement).blur())
 	await page.keyboard.press("?")
 	await expect(page.locator("#help")).toBeHidden()
-	await expect(page.locator(".namer")).toBeHidden()
+	await expect(page.locator("#sheet")).toBeHidden()
 	await page.keyboard.press("Escape")
 	// opened while typing in a field, Escape closes it there too, the field left as it was
 	await page.keyboard.press("Control+f") // at once: the closed card has none of it
@@ -486,12 +432,13 @@ test("with reduced motion the view still follows a name growing off screen", asy
 	await page.emulateMedia({ reducedMotion: "reduce" })
 	const w = page.viewportSize()?.width ?? 0
 	await page.mouse.click(w - 100, 400)
+	await page.keyboard.press("Enter")
 	await page.keyboard.insertText("A name long enough to run well past the right edge of the screen")
 	await settle(page)
 	const right = await page.evaluate(() => {
 		const { app, renderer: r } = window.think
 		const i = [...app.selNodes][0]
-		return (app.g.x[i] + app.g.hw[i] - app.view.x) * app.view.z + r.w / 2
+		return (app.g.x[i] + app.g.radius(i) - app.view.x) * app.view.z + r.w / 2
 	})
 	expect(right).toBeLessThanOrEqual(w)
 })
@@ -512,22 +459,71 @@ test("until the saved canvas is in, the canvas takes no keys or clicks: they wou
 	expect((await state(page)).nodes).toHaveLength(1)
 })
 
-test("names with figures are drawn whole in the pill sized for them", async ({ page }) => {
+test("the canvas draws complete short titles, an icon instead of its title, and nothing on blank ideas", async ({
+	page,
+}) => {
 	const names = ["Step 1", "v1.0", "Q3 plan", "Billing 31", "Weekend trip 2026"]
 	for (const t of names) {
 		await page.keyboard.press("n")
-		await page.keyboard.type(t)
-		await page.keyboard.press("Enter")
+		await titleNode(page, t)
 	}
+	await page.keyboard.press("n")
+	await titleNode(page, "Hidden by icon")
+	await page.evaluate(() => {
+		const { app } = window.think
+		const i = [...app.selNodes][0]
+		app.setIcon(i, "emoji:🚀")
+		app.setNote(i, "Panel only")
+	})
+	await page.keyboard.press("n")
 	await settle(page)
 	const drawn = await page.evaluate(() => {
-		const { app, renderer } = window.think
-		const labels = (renderer as unknown as { labels: { text: string }[] }).labels
+		const { renderer } = window.think
+		const ctx = renderer.canvas.getContext("2d")
+		if (!ctx) throw new Error("no canvas context")
+		const fill = ctx.fillText
 		const out: string[] = []
-		for (let i = 0; i < app.g.nodeEnd; i++) if (app.g.alive(i)) out.push(labels[i]?.text)
+		ctx.fillText = (...args) => {
+			out.push(args[0])
+			fill.call(ctx, ...args)
+		}
+		try {
+			renderer.draw(performance.now())
+		} finally {
+			ctx.fillText = fill
+		}
 		return out
 	})
-	expect(drawn).toEqual(names)
+	expect(drawn.sort()).toEqual([...names, "🚀"].sort())
+})
+
+test("adding notes changes no canvas pixels", async ({ page }) => {
+	const [i] = await place(page, [[600, 400]])
+	await settle(page)
+	const unchanged = await page.evaluate((i) => {
+		const { app, renderer } = window.think
+		const t = performance.now()
+		renderer.draw(t)
+		const before = renderer.canvas.toDataURL()
+		app.setNote(i, "Panel only")
+		renderer.draw(t)
+		return renderer.canvas.toDataURL() === before
+	}, i)
+	expect(unchanged).toBe(true)
+})
+
+test("a rejected font load still opens the saved canvas for editing", async ({ page }) => {
+	await place(page, [[400, 300]])
+	await titleNode(page, "Saved")
+	await saved(page)
+	await page.addInitScript(() => {
+		document.fonts.load = () => Promise.reject(new Error("font unavailable"))
+	})
+	await page.reload()
+	await ready(page)
+	expect(await page.evaluate(() => window.think.app.g.title[0])).toBe("Saved")
+	await page.keyboard.press("n")
+	expect((await state(page)).nodes).toHaveLength(2)
 })
 
 test("a store that stalls never costs the saved canvas", async ({ page, context }) => {

@@ -3,7 +3,7 @@ import { App } from "../src/app"
 import { rank } from "../src/icons/source"
 import { freeSpot, type KeyHost, keyCommand, reveal, step } from "../src/keys"
 
-const app = () => new App((title) => 30 + title.length * 7)
+const app = () => new App()
 
 describe("keyboard navigation", () => {
 	it("an arrow moves to the nearest node that way; Shift adds it, last", () => {
@@ -18,6 +18,23 @@ describe("keyboard navigation", () => {
 		step(a, 800, 600, "left")
 		step(a, 800, 600, "up", true)
 		expect([...a.selNodes]).toEqual([c, u])
+	})
+	it("unbound text does not edit; N still places when the selected node is untitled", () => {
+		const a = app()
+		a.addNode(0, 0)
+		const host: KeyHost = {
+			w: 800,
+			h: 600,
+			place: (x, y) => a.addNode(x, y),
+			open() {},
+			find() {},
+			help() {},
+		}
+		const key = (key: string) => keyCommand(a, { key } as KeyboardEvent, host)
+		expect(key("x")).toBe(false)
+		expect(key("n")).toBe(true)
+		expect(a.g.nodeCount).toBe(2)
+		expect([...a.selNodes]).toEqual([1])
 	})
 	it("a new node's spot overlaps none", () => {
 		const a = app()

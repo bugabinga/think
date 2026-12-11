@@ -35,6 +35,7 @@ export function metrics(g: Graph) {
 	let overlap = 0
 	for (let i = 0; i < g.nodeEnd; i++)
 		for (let j = i + 1; j < g.nodeEnd; j++)
-			if (g.alive(i) && g.alive(j) && Math.hypot(x[i] - x[j], y[i] - y[j]) < 52) overlap++
+			if (g.alive(i) && g.alive(j) && Math.hypot(x[i] - x[j], y[i] - y[j]) < g.radius(i) + g.radius(j))
+				overlap++
 	return { crossings, onLink, overlap }
 }

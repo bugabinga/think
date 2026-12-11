@@ -20,8 +20,7 @@ function iconCanvas(ref: string, color: string, size = 22) {
 const ink = () => getComputedStyle(document.body).color
 
 /**
- * The node sheet: title, icon and markdown notes of the selected node. All node content is edited here,
- * except for naming in place. Stays open while one node after another is selected; closes when none is.
+ * The node sheet: title, icon and markdown notes of the selected node. All node content is edited here. Stays open while one node after another is selected; closes when none is.
  */
 export class Sheet {
 	open = false
@@ -153,7 +152,11 @@ export class Sheet {
 			maxlength: LIMITS.title,
 			"aria-label": "Title",
 			spellcheck: "false",
-			oninput: (e) => app.setTitle(i, (e.target as HTMLInputElement).value),
+			oninput: (e) => {
+				const radius = g.radius(i)
+				app.setTitle(i, (e.target as HTMLInputElement).value)
+				if (g.radius(i) > radius) this.onShow(i, this.el.getBoundingClientRect(), true)
+			},
 			onblur: () => app.seal(),
 			onkeydown: (e) => {
 				const k = e as KeyboardEvent

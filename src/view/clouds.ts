@@ -67,17 +67,13 @@ export function drawClouds(
 		const far = view.z <= 0.3
 		for (const grp of list)
 			for (const i of grp.nodes) {
-				if (g.x[i] + g.hw[i] < L || g.x[i] - g.hw[i] > R || g.y[i] + g.hh[i] < T || g.y[i] - g.hh[i] > B)
-					continue // off screen, with its reach: a big group draws only what shows
-				const [x, y, w, h] = [
-					g.x[i] - g.hw[i] - p,
-					g.y[i] - g.hh[i] - p,
-					(g.hw[i] + p) * 2,
-					(g.hh[i] + p) * 2,
-				]
-				if (far)
-					c0.rect(x, y, w, h) // the blur rounds it anyway
-				else c0.roundRect(x, y, w, h, g.hh[i] + p)
+				const r = g.radius(i) + p
+				if (g.x[i] + r < L || g.x[i] - r > R || g.y[i] + r < T || g.y[i] - r > B) continue
+				if (far) c0.rect(g.x[i] - r, g.y[i] - r, 2 * r, 2 * r)
+				else {
+					c0.moveTo(g.x[i] + r, g.y[i])
+					c0.arc(g.x[i], g.y[i], r, 0, Math.PI * 2)
+				}
 			}
 		c0.fill()
 		c0.lineCap = "round"
