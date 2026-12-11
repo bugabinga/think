@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="432" height="232" viewBox="0 0 216 116" role="img" aria-labelledby="title desc">
+  <title id="title">Think · Swing</title>
+  <desc id="desc">Four dots and a slack link form a sidelong smile.</desc>
+  <style>
+    svg { --ink: #25302e; --node: #386e69; }
+    @media (prefers-color-scheme: dark) {
+      svg { --ink: #e6e9e3; --node: #8eb6ad; }
+    }
+    /* The link forms on drop. Unlinked ideas settle in size, not position. */
+    @media (prefers-reduced-motion: no-preference) {
+      .idea { animation: approach 460ms cubic-bezier(.25,.1,.25,1) both; }
+      .candidate { animation: preview 420ms 140ms linear backwards; }
+      .thread { animation: connect 380ms 560ms cubic-bezier(.22,.7,.25,1) backwards; }
+      /* Think's 380ms node-birth easing; each eye keeps its own centre. */
+      .eyes circle {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: arrive 380ms 540ms cubic-bezier(.3333,1.5672,.6667,1) backwards;
+      }
+      .eyes circle + circle { animation-delay: 600ms; }
+      @keyframes arrive {
+        from { transform: scale(.62); }
+        to { transform: scale(1); }
+      }
+      @keyframes approach {
+        from { transform: translate(8px,-2px); }
+        to { transform: none; }
+      }
+      @keyframes preview {
+        0% { opacity: 0; stroke-dashoffset: 0; }
+        25%,100% { opacity: .7; }
+        100% { stroke-dashoffset: -7.5; }
+      }
+      @keyframes connect {
+        0% { opacity: 0; d: path('M26.5 76.25 C79.92 82 133.33 72 186.75 44.25'); }
+        15% { opacity: 1; }
+        100% { opacity: 1; d: path('M26.5 76.25 C79.92 92.56 133.33 84.8 186.75 44.25'); }
+      }
+    }
+    @media (max-width: 64px) {
+      .thread { stroke-width: 2.4; }
+    }
+  </style>
+  <!-- One cubic runs centre to centre beneath the nodes; the join stays clean in motion. -->
+  <g class="swing" fill="#25302e" style="fill:var(--ink)">
+    <path class="candidate" d="M26.5 76.25 C79.92 82 133.33 72 186.75 44.25" fill="none" opacity="0" style="stroke:var(--node)" stroke-width="1.3" stroke-dasharray="4 3.5" stroke-linecap="round"/>
+    <path class="thread" d="M26.5 76.25 C79.92 92.56 133.33 84.8 186.75 44.25" fill="none" stroke="#25302e" style="stroke:var(--ink)" stroke-width="1.3" stroke-linecap="round"/>
+    <circle cx="26.5" cy="76.25" r="8"/>
+    <circle class="idea" cx="186.75" cy="44.25" r="8.1" fill="#386e69" style="fill:var(--node)"/>
+  </g>
+  <g class="eyes" fill="#25302e" style="fill:var(--ink)">
+    <circle cx="93.25" cy="33.63" r="3.5"/>
+    <circle cx="111.25" cy="29.5" r="3.5"/>
+  </g>
+</svg>

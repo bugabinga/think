@@ -1,4 +1,6 @@
 node_modules/
+# Local logo explorations and generation receipts, not release assets.
+/design/logo-proposals/
 build/
 # the web app, built here for go:embed (which cannot reach outside the Go module)
 server/dist/

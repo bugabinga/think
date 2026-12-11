@@ -1,1 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>think</title><rect width="64" height="64" rx="14" fill="#121212"/><path d="M20 42 44 22" stroke="#4d5f5d" stroke-width="4" stroke-linecap="round"/><circle cx="20" cy="42" r="9" fill="#9b66f0"/><circle cx="44" cy="22" r="9" fill="#7d9e9b"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="8 -40 198 198" role="img" aria-labelledby="title desc">
+  <title id="title">Think · Swing</title>
+  <desc id="desc">Four dots and a slack link form a sidelong smile.</desc>
+  <style>
+svg { --ink: #25302e; --node: #386e69; }
+@media (prefers-color-scheme: dark) {
+  svg { --ink: #e6e9e3; --node: #8eb6ad; }
+}
+</style>
+  <!-- One cubic runs centre to centre beneath the nodes; the join stays clean in motion. -->
+  <g class="swing" fill="#25302e" style="fill:var(--ink)">
+    <path class="thread" d="M26.5 76.25 C79.92 92.56 133.33 84.8 186.75 44.25" fill="none" stroke="#25302e" style="stroke:var(--ink)" stroke-width="8" stroke-linecap="round"/>
+    <circle cx="26.5" cy="76.25" r="13"/>
+    <circle class="idea" cx="186.75" cy="44.25" r="13" fill="#386e69" style="fill:var(--node)"/>
+  </g>
+  <g class="eyes" fill="#25302e" style="fill:var(--ink)">
+    <circle cx="93.25" cy="33.63" r="9"/>
+    <circle cx="111.25" cy="29.5" r="9"/>
+  </g>
+</svg>

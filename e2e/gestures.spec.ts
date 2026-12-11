@@ -11,7 +11,9 @@ test.afterEach(async ({ page }) => {
 })
 
 test("tap places a node; with a selection, the first tap only deselects", async ({ page }) => {
-	await expect(page.locator("#hint")).toHaveClass(/show/)
+	const mark = page.locator("#hint img")
+	await expect(mark).toBeVisible()
+	await expect.poll(() => mark.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
 	const [a] = await place(page, [[600, 400]])
 	await expect(page.locator("#hint")).not.toHaveClass(/show/)
 	expect((await state(page)).sel).toEqual([a])
