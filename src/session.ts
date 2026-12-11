@@ -121,9 +121,27 @@ export function startSession(app: App) {
 		)
 	}
 	$("keep").onclick = keep
-	$("back").onclick = () => {
+	$("back").onclick = async () => {
+		const edited = warned ? app.doc() : null // changes to the shared canvas, never saved
+		const hash = location.hash
 		clearHash()
-		home()
+		await home()
+		if (edited && !viewing)
+			toast(
+				"Back to your canvas. Your changes to the shared one were not kept.",
+				[
+					[
+						"Return to them",
+						() => {
+							++latest // overtakes any step still loading
+							history.replaceState(null, "", hash)
+							show(edited, true)
+							warned = true // already said
+						},
+					],
+				],
+				8000,
+			)
 	}
 	$("share").onclick = () => {
 		const doc = app.doc()

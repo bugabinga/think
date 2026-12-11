@@ -7,6 +7,12 @@ import { deleteSelected } from "./toast"
 
 const plural = (n: number, word: string) => (n ? `${n} ${word}${n > 1 ? "s" : ""}` : "")
 
+/** A node's name for the toolbar: short, and never blank. */
+const name = (title: string) => {
+	const parts = Array.from(title)
+	return !parts.length ? "Untitled" : parts.length > 14 ? `${parts.slice(0, 13).join("")}…` : title
+}
+
 const shown = new WeakMap<HTMLElement, string>()
 
 /**
@@ -29,13 +35,13 @@ export function renderPanel(el: HTMLElement, app: App, pal: Palette, openNotes: 
 		if (g.type[e] === Link.Depends) depends = true
 		t = t === -1 || t === g.type[e] ? g.type[e] : -2
 	}
-	const label = [
-		plural(N.size, "node"),
-		plural(E.size, "link"),
-		E.size ? (t >= 0 ? LINK_NAMES[t] : "mixed") : "",
-	]
-		.filter(Boolean)
-		.join(" · ")
+	const one = E.size === 1 && !N.size && t === Link.Depends ? (E.values().next().value as number) : -1
+	const label =
+		one >= 0
+			? `${name(g.title[g.a[one]])} → ${name(g.title[g.b[one]])}` // which way it points, in words
+			: [plural(N.size, "node"), plural(E.size, "link"), E.size ? (t >= 0 ? LINK_NAMES[t] : "mixed") : ""]
+					.filter(Boolean)
+					.join(" · ")
 	const key = [label, c, t, depends, pal.colors.join()].join("|")
 	if (shown.get(el) === key) return
 	shown.set(el, key)

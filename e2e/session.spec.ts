@@ -247,3 +247,27 @@ test("the sheet follows undo of a note", async ({ page }) => {
 	await page.getByRole("button", { name: "Undo" }).click()
 	await expect(page.locator("#sheet .md")).not.toContainText("my note")
 })
+
+test("leaving an edited share says the changes were not kept, and can return to them", async ({
+	page,
+	context,
+}) => {
+	await canvas(page, ["mine"])
+	const hash = await shareOf(context, ["SHARED"])
+	await page.evaluate((h) => {
+		location.hash = h
+	}, hash)
+	await expect(page.locator("#banner")).toBeVisible()
+	await page.mouse.click(300, 600)
+	await page.keyboard.type("edit")
+	await page.keyboard.press("Enter")
+	await page.locator("#back").click()
+	await expect(page.locator("#banner")).toBeHidden()
+	await expect(page.locator("#toast")).toContainText("not kept")
+	const titles = () => page.evaluate(() => window.think.app.g.title.filter(Boolean).sort())
+	expect(await titles()).toEqual(["mine"])
+	await page.locator("#toast .act").click()
+	await expect(page.locator("#banner")).toBeVisible()
+	expect(await titles()).toEqual(["SHARED", "edit"])
+	await expect.poll(() => stored(page)).toEqual(["mine"]) // never saved over yours
+})

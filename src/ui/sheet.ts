@@ -215,7 +215,10 @@ export class Sheet {
 			),
 		)
 		this.source.load().then(fill, () => grid.replaceChildren("Icons are unavailable offline."))
-		queueMicrotask(() => search.focus())
+		queueMicrotask(() => {
+			search.focus()
+			search.select() // the last search, ready to be typed over
+		})
 		return h("div", { class: "picker" }, tabs, search, grid)
 	}
 

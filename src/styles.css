@@ -724,3 +724,12 @@ svg {
 .namer:focus-visible {
 	outline: none; /* the caret shows where typing goes */
 }
+/* rendered notes take focus (to open the editor by key): a light ring, clear of the text */
+.md:focus {
+	outline: none;
+}
+.md:focus-visible {
+	outline: 2px solid color-mix(in srgb, var(--acc) 55%, transparent);
+	outline-offset: 6px;
+	border-radius: 4px;
+}

@@ -13,13 +13,21 @@ test("link types and direction are set in the toolbar, with one undo step each",
 		[300, 300],
 	])
 	await link(page, b, a)
+	await page.evaluate(
+		([a, b]) => {
+			window.think.app.setTitle(a, "Goal")
+			window.think.app.setTitle(b, "Step")
+		},
+		[a, b],
+	)
 	const pa = await at(page, a)
 	const pb = await at(page, b)
 	await page.mouse.click((pa.x + pb.x) / 2, (pa.y + pb.y) / 2)
 	await expect(page.locator("#panel .count")).toHaveText("1 link · Group")
 	await page.getByRole("button", { name: "Depends" }).click()
-	await expect(page.locator("#panel .count")).toHaveText("1 link · Depends")
+	await expect(page.locator("#panel .count")).toHaveText("Step → Goal") // which way, in words
 	await page.getByRole("button", { name: "Flip direction" }).click()
+	await expect(page.locator("#panel .count")).toHaveText("Goal → Step")
 	expect((await state(page)).links).toEqual([[a, b, 1]])
 	await page.keyboard.press("Control+z")
 	expect((await state(page)).links).toEqual([[b, a, 1]])
