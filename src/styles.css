@@ -647,10 +647,12 @@ svg {
 .toast {
 	transform: translateY(-8px);
 	opacity: 0;
+	visibility: hidden; /* once faded: out of the tab order, and silent to screen readers */
 	pointer-events: none;
 	transition:
 		opacity 0.2s,
-		transform 0.2s;
+		transform 0.2s,
+		visibility 0s 0.2s;
 }
 .toast:empty {
 	display: none;
@@ -658,6 +660,8 @@ svg {
 .toast.show {
 	opacity: 1;
 	transform: none;
+	visibility: visible;
+	transition-delay: 0s;
 	pointer-events: auto;
 }
 .toast .link {

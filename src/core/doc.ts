@@ -12,9 +12,6 @@ export interface Doc {
 }
 /** id, x, y, colour, flags (user colour / linked), title, icon, note. Trailing empty strings are omitted. */
 export type NodeRec = [number, number, number, number, number, string?, string?, string?]
-/** Zoom range of the view. */
-export const clampZoom = (z: number) => Math.min(4, Math.max(0.08, z))
-
 /** source, target, type */
 export type LinkRec = [number, number, Link]
 export interface View {
@@ -22,6 +19,8 @@ export interface View {
 	y: number
 	z: number
 }
+/** Zoom range of the view. */
+export const clampZoom = (z: number) => Math.min(4, Math.max(0.08, z))
 
 export const LIMITS = {
 	nodes: 10_000, // what the simulation and renderer keep fluid; App never makes more

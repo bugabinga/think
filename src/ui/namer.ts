@@ -45,7 +45,12 @@ export class Namer {
 		private r: Renderer,
 	) {
 		document.body.append(this.el)
-		this.el.addEventListener("input", () => app.setTitle(this.node, this.el.value))
+		this.el.addEventListener("input", () => {
+			app.setTitle(this.node, this.el.value)
+			// a name growing past the screen's edge brings the view along: the node, not its whole group
+			app.follow = this.node
+			app.followAlone = true
+		})
 		this.el.addEventListener("keydown", (e) => {
 			if (e.isComposing) return // Enter or Escape there belongs to the input method
 			if (e.key === "Enter" || e.key === "Escape") {
@@ -93,7 +98,6 @@ export class Namer {
 		if (i < 0) return
 		const app = this.app
 		if (this.cancelled) app.cancelTitle(i, this.mark)
-		else if (app.g.alive(i)) app.setTitle(i, app.g.title[i].trim()) // spaces around a name are typos
 		// the placement is still the last undo step: take it back, as if the click never happened
 		if (this.dropBlank && app.fresh === i && !app.g.title[i] && app.history.pushes === this.mark.pushes)
 			app.revert()

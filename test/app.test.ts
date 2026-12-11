@@ -17,6 +17,12 @@ describe("app", () => {
 		a.select([m])
 		expect(a.fresh).toBe(-1)
 	})
+	it("spaces around a name are dropped, as typed: from the sheet as from the namer", () => {
+		const a = app()
+		const n = a.addNode(0, 0)
+		for (const t of [" ", " Id", " Idea ", " Idea x"]) a.setTitle(n, t)
+		expect(a.g.title[n]).toBe("Idea x")
+	})
 	it("naming a new node is part of placing it; a later edit is its own step", () => {
 		const a = app()
 		const n = a.addNode(0, 0)

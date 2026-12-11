@@ -24,10 +24,21 @@ const TAUT = 0.15
 /** Free (unlinked) nodes repel linked ones only within this range, so clusters don't drift away from them. */
 const NEAR = 170
 const LINK_GAP = 22
+/**
+ * Contact: nodes keep MARGIN px apart, pushed by NEAR_K per px within it and OVERLAP_K more per px of
+ * overlap (hard: overlapping is never a rest); NUDGE_K scales the sideways nudge off an exact axis.
+ */
+const MARGIN = 18
+const NEAR_K = 70
+const OVERLAP_K = 400
+const NUDGE_K = 40
 /** Cooling: after COOL_DELAY s without interaction, damping rises by up to COOL_DAMPING over COOL_TIME s. */
 const COOL_DELAY = 1.5
 const COOL_TIME = 6
 const COOL_DAMPING = 12
+/** At rest: no node got SETTLE_DRIFT px (Manhattan) further in SETTLE_TIME s. */
+const SETTLE_TIME = 0.5
+const SETTLE_DRIFT = 2
 /** After this long without interaction the layout counts as settled, even if crowded nodes still creep. */
 const EXHAUST = 20
 /**
@@ -37,8 +48,9 @@ const EXHAUST = 20
 const HOPS = 2
 const HEAT = 240
 /**
- * How far out a node's `deg` neighbours of size `r` must sit to fit around it side by side: its links
- * hold them all at one distance, on one ring.
+ * How far out a node's `deg` neighbours must sit to fit around it side by side, were they all of size
+ * `r`. Each link uses its own neighbour's size: a wide neighbour sits further out than a round one, so a
+ * hub's neighbours lie on rings by size, not on one. Counts every link, whatever its type.
  */
 const ring = (deg: number, r: number) => (deg > 2 ? (deg * (r + 10)) / Math.PI : 0)
 
@@ -83,7 +95,9 @@ export class Simulation {
 	private stepCount = 0
 	/** Seconds since the last interaction. */
 	private idle = 0
+	/** Places at the last settle sample, and when it was taken (idle time; -1: none since the last stir). */
 	private was = new Float64Array(0)
+	private sampledAt = -1
 	/** Some node was warm at the last step: with none, a step has nothing to move and costs nothing. */
 	private anyWarm = true
 	private seed = 1
@@ -140,20 +154,24 @@ export class Simulation {
 	}
 
 	/**
-	 * How far the furthest node got since the last call (px). Speed alone misses a layout that jitters in
-	 * place: fast, but going nowhere.
+	 * Called after each frame's steps: true once the layout came to rest, so it can sleep. At rest means
+	 * no node got 2 px further over the last half second since the last stir (speed alone misses a
+	 * layout that jitters in place: fast, but going nowhere), or exhausted.
 	 */
-	drift(): number {
+	settled(): boolean {
+		if (this.exhausted) return true
+		if (this.sampledAt >= 0 && this.idle - this.sampledAt < SETTLE_TIME) return false
 		const { x, y, nodeEnd } = this.g
-		if (this.was.length < nodeEnd * 2) this.was = new Float64Array(nodeEnd * 4).fill(Number.POSITIVE_INFINITY)
-		let far = 0
+		if (this.was.length < nodeEnd * 2) this.was = new Float64Array(nodeEnd * 4)
+		let far = this.sampledAt < 0 ? Number.POSITIVE_INFINITY : 0 // the first look only takes the places
 		for (let i = 0, w = this.was; i < nodeEnd; i++) {
 			const d = Math.abs(x[i] - w[2 * i]) + Math.abs(y[i] - w[2 * i + 1])
-			if (d > far) far = d // a new slot: infinitely far
+			if (d > far) far = d
 			w[2 * i] = x[i]
 			w[2 * i + 1] = y[i]
 		}
-		return far
+		this.sampledAt = this.idle
+		return far < SETTLE_DRIFT
 	}
 
 	/** Settled, or loaded as it was left: nothing moves until interaction warms it. */
@@ -171,6 +189,7 @@ export class Simulation {
 	 */
 	stir(nodes?: Iterable<number>) {
 		this.idle = 0
+		this.sampledAt = -1 // settled() measures from here: what moved before does not count
 		this.anyWarm = true
 		const g = this.g
 		this.sync()
@@ -379,15 +398,15 @@ export class Simulation {
 								f += (free ? c.repel * 0.4 : c.repel) * q * q
 							}
 						}
-						const touch = ri + rad[j] + 18
+						const touch = ri + rad[j] + MARGIN
 						if (d < ri + rad[j] && cold[j] > cold[i]) cold[j] = cold[i] // a frozen node bumped into thaws
 						if (d < touch) {
-							f += 70 * (touch - d) + (d < ri + rad[j] ? 400 * (ri + rad[j] - d) : 0) // overlapping: hard
+							f += NEAR_K * (touch - d) + (d < ri + rad[j] ? OVERLAP_K * (ri + rad[j] - d) : 0)
 							// crowded on one exact axis, every force acts along it: a sideways nudge breaks the
 							// symmetry, and stops as soon as the pair leaves the axis
 							if (Math.abs(dx) < 0.01 * d || Math.abs(dy) < 0.01 * d) {
-								ax += this.random() * 40 * (touch - d)
-								ay += this.random() * 40 * (touch - d)
+								ax += this.random() * NUDGE_K * (touch - d)
+								ay += this.random() * NUDGE_K * (touch - d)
 							}
 						}
 						ax += (dx / d) * f

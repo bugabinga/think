@@ -384,18 +384,48 @@ describe("thawing", () => {
 	})
 })
 
-describe("drift", () => {
-	it("measures how far the furthest node got since the last look", () => {
+describe("settling", () => {
+	const settleTime = (s: Simulation) => {
+		for (let k = 1; k <= 120 * 25; k++) {
+			s.step(STEP)
+			if (k % 2 === 0 && s.settled()) return k * STEP // as the frame loop asks: after each frame
+		}
+		return Number.POSITIVE_INFINITY
+	}
+
+	it("comes to rest once nothing moves, measured from the last stir", () => {
 		const g = new Graph()
 		const a = g.addNode(0, 0)
-		g.addNode(500, 0)
+		const b = g.addNode(400, 0)
+		g.addLink(a, b, Link.Group)
 		const s = new Simulation(g)
-		expect(s.drift()).toBe(Number.POSITIVE_INFINITY) // nothing to compare with yet
-		expect(s.drift()).toBe(0)
-		g.x[a] += 3
-		g.y[a] -= 1
-		expect(s.drift()).toBe(4)
-		g.addNode(9, 9)
-		expect(s.drift()).toBe(Number.POSITIVE_INFINITY) // a new node: no earlier place
+		s.stir()
+		const t = settleTime(s)
+		expect(t).toBeGreaterThan(0.5)
+		expect(t).toBeLessThan(8)
+		// a stir starts afresh: what moved before it does not count, and a stir that moves nothing sleeps soon
+		s.stir([a])
+		expect(s.settled()).toBe(false)
+		expect(settleTime(s)).toBeLessThan(0.6)
+	})
+
+	it("a change made just before the layout would sleep still plays out", () => {
+		const g = new Graph()
+		const a = g.addNode(0, 0)
+		const b = g.addNode(300, 0)
+		const e = g.addLink(a, b, Link.Group)
+		const s = new Simulation(g)
+		s.stir()
+		// to the frame the layout would sleep in
+		for (;;) {
+			s.step(STEP)
+			s.step(STEP)
+			if (s.settled()) break
+		}
+		const d0 = Math.hypot(g.x[b] - g.x[a], g.y[b] - g.y[a])
+		g.type[e] = Link.Loose // longer rest: a gentle push, slow to start
+		s.stir([a, b])
+		settleTime(s)
+		expect(Math.hypot(g.x[b] - g.x[a], g.y[b] - g.y[a])).toBeGreaterThan(d0 + 40)
 	})
 })

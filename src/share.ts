@@ -66,7 +66,9 @@ export async function shareLink(doc: Doc): Promise<string> {
 		throw new ShareError(
 			res.status === 413 || res.status === 400
 				? "This canvas is too large to share."
-				: "Sharing is not available here.",
+				: res.status === 429
+					? "Too many shares at once. Try again in a minute."
+					: "Sharing is not available here.",
 		)
 	return base + STORED + (await res.text())
 }

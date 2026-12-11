@@ -62,7 +62,7 @@ test("touch targets are at least 44 px tall: toolbar and message actions", async
 	await page.touchscreen.tap(200, 300)
 	await page.touchscreen.tap(200, 500) // two nodes, linked: the link tools show
 	await page.evaluate(() => {
-		const app = (window as any).think.app
+		const app = window.think.app
 		app.link([0], 1)
 		app.select([], [0])
 	})
@@ -72,6 +72,5 @@ test("touch targets are at least 44 px tall: toolbar and message actions", async
 	const act = page.locator("#toast .act")
 	await expect(act).toBeVisible()
 	expect(((await act.boundingBox()) as { height: number }).height).toBeGreaterThanOrEqual(44)
-	await page.screenshot({ path: "test-results/touch-targets.png" })
 	expect(errors).toEqual([])
 })

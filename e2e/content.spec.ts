@@ -116,6 +116,7 @@ test("a share link opens the canvas without touching your own, until you keep it
 	await expect(page.locator("#toast")).toContainText("replaces your own")
 	await page.keyboard.press("Escape") // yours had nodes: asked first, and Esc is no
 	await expect(page.locator("#toast")).not.toHaveClass(/show/)
+	await expect(page.getByRole("button", { name: "Replace mine" })).toBeHidden() // no Tab reaches it
 	await expect(page.locator("#banner")).toBeVisible()
 	await page.locator("#keep").click()
 	await page.getByRole("button", { name: "Replace mine" }).click()

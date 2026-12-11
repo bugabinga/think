@@ -43,6 +43,8 @@ export class App {
 	fresh = -1
 	/** A node whose group the view keeps in sight while it settles after a link; -1 for none. */
 	follow = -1
+	/** Follow only the followed node, not its whole group (a name being typed in place). */
+	followAlone = false
 	hoverLink = -1
 	/** The node under the mouse: named when zoomed too far out for labels. */
 	hoverNode = -1
@@ -110,7 +112,7 @@ export class App {
 		this.follow = -1
 	}
 
-	/** Eases the view toward the followed group when it drifts off a `w`×`h` screen, if it fits there. */
+	/** Eases the view toward the followed group (or node) when it drifts off a `w`×`h` screen, if it fits there. */
 	keepInView(w: number, h: number) {
 		const { g, view: v } = this
 		const f = this.follow
@@ -119,7 +121,7 @@ export class App {
 			this.follow = -1
 			return
 		}
-		const nodes = this.sim.topo.groups.find((gr) => gr.nodes.includes(f))?.nodes ?? [f]
+		const nodes = (!this.followAlone && this.sim.topo.groups.find((gr) => gr.nodes.includes(f))?.nodes) || [f]
 		const [x0, y0, x1, y1] = g.bounds(nodes)
 		const mx = (w / 2 - 40) / v.z // half the screen, less room for the corner buttons and toolbar
 		const my = (h / 2 - 64) / v.z
@@ -278,6 +280,7 @@ export class App {
 		}
 		this.fx.push({ k: "ring", i: target, t0, d: 320 })
 		this.follow = target
+		this.followAlone = false
 		this.wake([...added, target])
 		this.emit()
 	}
@@ -341,12 +344,11 @@ export class App {
 	}
 
 	setTitle(i: number, title: string) {
-		const t = clip(title, LIMITS.title)
+		const t = clip(title.trim(), LIMITS.title) // spaces around a name are typos; the field keeps them while typing
 		if (this.g.title[i] === t) return
 		this.commit(`title:${i}`)
 		this.g.title[i] = t
 		this.fit(i)
-		this.follow = i // a name growing past the screen's edge brings the view along
 		this.wake([i])
 		this.emit()
 	}

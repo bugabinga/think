@@ -146,8 +146,6 @@ renderer.resize()
 /* frame loop: fixed-step physics while awake, redraw when something changed */
 let last = performance.now()
 let acc = 0
-let still = 0
-let sampled = -1 // steps since the last drift sample; -1: none since waking
 function frame(t: number) {
 	requestAnimationFrame(frame)
 	const dt = Math.min(0.05, (t - last) / 1000)
@@ -155,42 +153,27 @@ function frame(t: number) {
 	if (app.awake) {
 		acc += dt
 		let n = 0
-		let speed = 0
 		// at most ~6 ms of physics per frame: a heavy canvas moves in slow motion rather than stalling
 		const budget = performance.now() + 6
 		while (acc >= STEP && (n === 0 || performance.now() < budget)) {
-			speed = app.sim.step(STEP)
+			app.sim.step(STEP)
 			acc -= STEP
 			n++
 		}
 		if (acc >= STEP) acc = 0
-		// settled: slow for 45 frames, or jittering in place (nothing got 2 px further in half a second)
-		let settled = false
-		if (sampled < 0) app.sim.drift()
-		sampled += n
-		if (sampled >= 60) {
-			sampled = 0
-			settled = app.sim.drift() < 2
-		}
 		if (app.dragging) {
 			input.refreshDrag()
 			app.sim.stir(app.selNodes)
-			still = 0
-			sampled = -1
-		} else if (n && (speed < 4 || app.sim.exhausted || settled)) {
-			if (++still > 45 || settled) {
-				still = 0 // the next wake counts afresh
-				sampled = -1
-				app.awake = false
-				app.follow = -1
-				app.sim.unplant()
-				app.sim.freeze()
-				app.g.vx.fill(0)
-				app.g.vy.fill(0)
-				app.unsaved = true // the layout settled somewhere new
-				session.save()
-			}
-		} else if (n) still = 0
+		} else if (n && app.sim.settled()) {
+			app.awake = false
+			app.follow = -1
+			app.sim.unplant()
+			app.sim.freeze()
+			app.g.vx.fill(0)
+			app.g.vy.fill(0)
+			app.unsaved = true // the layout settled somewhere new
+			session.save()
+		}
 		app.keepInView(renderer.w, renderer.h)
 		app.dirty = true
 	}

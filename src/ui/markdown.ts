@@ -1,7 +1,7 @@
 /**
  * Renders untrusted markdown (notes may come from a share link) to safe HTML. Raw HTML in the source is
  * shown as text, never parsed; DOMPurify then guards the generated HTML (e.g. javascript: links).
- * The libraries load on first use.
+ * The libraries load on first use; without them the source is shown as it is.
  */
 let lib: Promise<(md: string) => string> | undefined
 
@@ -26,5 +26,11 @@ export function markdown(md: string): Promise<string> {
 		})
 		return (src: string) => purify.sanitize(marked.parse(src, { async: false }), { FORBID_TAGS: ["img"] }) // no remote images: no tracking
 	})
-	return lib.then((render) => render(md))
+	return lib.then(
+		(render) => render(md),
+		() => {
+			lib = undefined // offline, or redeployed under an open tab: the next note tries again
+			return `<pre>${esc(md)}</pre>` // meanwhile the source, as written
+		},
+	)
 }

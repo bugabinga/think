@@ -533,14 +533,14 @@ test("nudging a node beside another links nothing; closing in on it does", async
 	const gap = () =>
 		page.evaluate(
 			([a, b]) => {
-				const g = (window as any).think.app.g
+				const g = window.think.app.g
 				return Math.hypot(g.x[a] - g.x[b], g.y[a] - g.y[b]) - g.radius(a) - g.radius(b)
 			},
 			[a, b],
 		)
 	const g0 = await gap()
 	const pa1 = await at(page, a)
-	const z = await page.evaluate(() => (window as any).think.app.view.z)
+	const z = await page.evaluate(() => window.think.app.view.z)
 	await drag(page, pa1, { x: pa1.x + Math.min(45, g0 * 0.7 * z), y: pa1.y + 25 })
 	expect((await state(page)).links).toHaveLength(0)
 	const pa2 = await at(page, a)
