@@ -146,35 +146,43 @@ renderer.resize()
 /* frame loop: fixed-step physics while awake, redraw when something changed */
 let last = performance.now()
 let acc = 0
-const calm = matchMedia("(prefers-reduced-motion: reduce)")
+/** Steps as much time as passed, in at most ~6 ms: a heavy canvas moves in slow motion rather than stalling. */
+function physics(dt: number) {
+	acc += dt
+	let n = 0
+	for (const end = performance.now() + 6; acc >= STEP && (n === 0 || performance.now() < end); n++) {
+		app.sim.step(STEP)
+		acc -= STEP
+	}
+	if (acc >= STEP) acc = 0
+	return n > 0 && app.sim.settled()
+}
+/** Reduced motion: steps out of sight, up to 30 ms a frame, until settled: only the rest is drawn. */
+function physicsUnseen() {
+	acc = 0
+	for (const end = performance.now() + 30; performance.now() < end; ) {
+		app.sim.step(STEP)
+		if (app.sim.settled()) return true
+	}
+	return false
+}
+const reduced = matchMedia("(prefers-reduced-motion: reduce)")
 function frame(t: number) {
 	requestAnimationFrame(frame)
 	const dt = Math.min(0.05, (t - last) / 1000)
 	last = t
 	if (app.awake) {
-		// with reduced motion the layout settles out of sight, and only where it comes to rest is drawn
-		const still = calm.matches && !app.dragging
-		acc = still ? 0 : acc + dt
-		let n = 0
-		let rest = false
-		// at most ~6 ms of physics per frame: a heavy canvas moves in slow motion rather than stalling
-		const budget = performance.now() + (still ? 30 : 6)
-		while ((still || acc >= STEP) && (n === 0 || performance.now() < budget)) {
-			app.sim.step(STEP)
-			acc -= STEP
-			n++
-			rest = still && app.sim.settled()
-			if (rest) break
-		}
-		if (acc >= STEP || still) acc = 0
-		if (!still || rest) {
-			app.keepInView(renderer.w, renderer.h)
-			app.dirty = true
-		}
+		const unseen = reduced.matches && !app.dragging
+		const rest = unseen ? physicsUnseen() : physics(dt)
 		if (app.dragging) {
 			input.refreshDrag()
 			app.sim.stir(app.selNodes)
-		} else if (still ? rest : n && app.sim.settled()) {
+		}
+		if (!unseen || rest) {
+			app.keepInView(renderer.w, renderer.h, unseen ? 1 : 0.1) // unseen, it gets there at once
+			app.dirty = true
+		}
+		if (rest && !app.dragging) {
 			app.awake = false
 			app.follow = []
 			app.sim.unplant()
@@ -196,10 +204,4 @@ function frame(t: number) {
 
 const session = startSession(app)
 requestAnimationFrame(frame)
-// nothing done before the saved canvas is in would last: it replaces the canvas
-document.body.inert = true
-document.fonts.ready
-	.then(() => session.start())
-	.finally(() => {
-		document.body.inert = false
-	})
+document.fonts.ready.then(() => session.start())

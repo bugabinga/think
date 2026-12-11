@@ -227,6 +227,15 @@ test("Escape takes a new node back; F2 renames; Ctrl+Z in a new node's name take
 	const a = (await state(page)).nodes[0]
 	const title = () => page.evaluate((i) => window.think.app.g.title[i], a)
 	expect([await title(), await nodes()]).toEqual(["", 1])
+	// kept, it stays: a name typed and taken back leaves it as it was, and every step before it
+	await page.locator(".swatch").nth(2).click()
+	const depth = await page.evaluate(() => window.think.app.history.depth)
+	await page.keyboard.type("x")
+	await page.keyboard.press("Escape")
+	expect([await title(), await nodes()]).toEqual(["", 1])
+	expect(
+		await page.evaluate((i) => [window.think.app.g.color[i], window.think.app.history.depth], a),
+	).toEqual([2, depth])
 	await page.keyboard.press("F2")
 	await page.keyboard.type("Kept")
 	await page.keyboard.press("Enter")
@@ -399,4 +408,52 @@ test("? opens and closes the help", async ({ page }) => {
 	await expect(page.locator("#help")).toBeVisible()
 	await page.keyboard.press("?")
 	await expect(page.locator("#help")).toBeHidden()
+})
+
+test("with reduced motion the view still follows a name growing off screen", async ({ page }) => {
+	await page.emulateMedia({ reducedMotion: "reduce" })
+	const w = page.viewportSize()?.width ?? 0
+	await page.mouse.click(w - 100, 400)
+	await page.keyboard.insertText("A name long enough to run well past the right edge of the screen")
+	await page.waitForFunction(() => !window.think.app.awake)
+	const right = await page.evaluate(() => {
+		const { app, renderer: r } = window.think
+		const i = [...app.selNodes][0]
+		return (app.g.x[i] + app.g.hw[i] - app.view.x) * app.view.z + r.w / 2
+	})
+	expect(right).toBeLessThanOrEqual(w)
+})
+
+test("until the saved canvas is in, the canvas takes no keys or clicks: they would be lost", async ({
+	page,
+}) => {
+	await page.evaluate(() => {
+		window.think.app.ready = false
+	})
+	await page.keyboard.press("n")
+	await page.mouse.click(600, 400)
+	expect((await state(page)).nodes).toEqual([])
+	await page.evaluate(() => {
+		window.think.app.ready = true
+	})
+	await page.keyboard.press("n")
+	expect((await state(page)).nodes).toHaveLength(1)
+})
+
+test("names with figures are drawn whole in the pill sized for them", async ({ page }) => {
+	const names = ["Step 1", "v1.0", "Q3 plan", "Billing 31", "Weekend trip 2026"]
+	for (const t of names) {
+		await page.keyboard.press("n")
+		await page.keyboard.type(t)
+		await page.keyboard.press("Enter")
+	}
+	await page.waitForFunction(() => !window.think.app.awake)
+	const drawn = await page.evaluate(() => {
+		const { app, renderer } = window.think
+		const labels = (renderer as unknown as { labels: { text: string }[] }).labels
+		const out: string[] = []
+		for (let i = 0; i < app.g.nodeEnd; i++) if (app.g.alive(i)) out.push(labels[i]?.text)
+		return out
+	})
+	expect(drawn).toEqual(names)
 })

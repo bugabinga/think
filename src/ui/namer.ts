@@ -27,6 +27,8 @@ export class Namer {
 	private cancelled = false
 	/** Naming ended by moving on (Escape, an arrow): a node just placed and still unnamed goes too. */
 	private dropBlank = false
+	/** A node just placed whose naming once ended otherwise (Enter, a click): it stays, named or not. */
+	private kept = -1
 	private opened = 0
 	/** A double tap on the node, its second tap landing on the name: open the node. */
 	onOpen = () => {}
@@ -109,7 +111,9 @@ export class Namer {
 			// recorded as one step: with the placement, if it is a node just placed
 			if (!this.cancelled) app.setTitle(i, name)
 			// unnamed, the placement is still the last undo step: take it back, as if the click never happened
-			if (this.dropBlank && app.fresh === i && !app.g.title[i]) app.revert()
+			// (only while nothing else happened since: anything else first ended the naming, and kept it)
+			if (this.dropBlank && app.fresh === i && !app.g.title[i] && this.kept !== i) app.revert()
+			else this.kept = i
 		}
 		app.seal()
 		this.node = this.r.naming = -1

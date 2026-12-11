@@ -2,7 +2,7 @@ import type { App } from "../app"
 import { LIMITS } from "../core/doc"
 import { drawIcon, type IconSource, SOURCES } from "../icons"
 import { DOUBLE_TAP } from "../input"
-import { coarse, h, svg } from "./dom"
+import { coarse, h, phone, svg } from "./dom"
 import { CLOSE, SMILE } from "./icons"
 import { markdown } from "./markdown"
 
@@ -23,9 +23,6 @@ const ink = () => getComputedStyle(document.body).color
  * The node sheet: title, icon and markdown notes of the selected node. All node content is edited here,
  * except for naming in place. Stays open while one node after another is selected; closes when none is.
  */
-/** Where the sheet is a bottom sheet (as styles.css lays it out). */
-const bottom = matchMedia("(max-width: 640px)")
-
 export class Sheet {
 	open = false
 	private node = -1
@@ -45,7 +42,7 @@ export class Sheet {
 	) {
 		el.addEventListener("pointerdown", (e) => {
 			this.pressed = true
-			if (e.pointerType === "touch" && (e.target as Element).closest("header") && bottom.matches) this.pull(e)
+			if (e.pointerType === "touch" && (e.target as Element).closest("header") && phone()) this.pull(e)
 		})
 		el.addEventListener("keydown", (e) => {
 			if (e.key !== "Escape") return
@@ -66,9 +63,11 @@ export class Sheet {
 		const { style } = this.el
 		const dy = (e: PointerEvent) => Math.max(0, e.clientY - down.clientY)
 		const move = (e: PointerEvent) => {
+			if (e.pointerId !== down.pointerId) return // another finger: not this pull
 			style.transform = dy(e) > 8 ? `translateY(${dy(e)}px)` : ""
 		}
 		const up = (e: PointerEvent) => {
+			if (e.pointerId !== down.pointerId) return
 			removeEventListener("pointermove", move)
 			removeEventListener("pointerup", up)
 			removeEventListener("pointercancel", up)

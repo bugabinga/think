@@ -25,7 +25,6 @@ body {
 	overflow: hidden;
 	color: var(--ink);
 	font: 14px / 1.45 var(--font);
-	font-variant-numeric: tabular-nums; /* a 1 with a foot: the plain one reads as a slash */
 	-webkit-user-select: none;
 	user-select: none;
 	-webkit-touch-callout: none;
@@ -210,6 +209,7 @@ svg {
 	pointer-events: auto;
 }
 .count {
+	font-variant-numeric: tabular-nums; /* a 1 with a foot: the plain one reads as a slash */
 	color: var(--mute);
 	margin-right: 6px;
 	white-space: nowrap;
@@ -650,6 +650,7 @@ svg {
 
 /* messages at the top, stacked: a share banner, then toasts; on phones, below the corner buttons */
 .messages {
+	font-variant-numeric: tabular-nums; /* on the canvas never: its labels are measured in plain figures */
 	position: fixed;
 	z-index: 4;
 	left: 50%;

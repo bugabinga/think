@@ -1,7 +1,7 @@
 import type { App } from "./app"
 import type { Doc } from "./core/doc"
 import { loadLocal, saveLocal } from "./store"
-import { $, h } from "./ui/dom"
+import { $, h, phone } from "./ui/dom"
 import { toast } from "./ui/toast"
 
 const EMPTY: Doc = { v: 1, nodes: [], links: [] }
@@ -67,7 +67,7 @@ export function startSession(app: App) {
 		banner.hidden = !shared
 		app.replace(doc) // asleep: the layout stays exactly as it was left
 		// whole, not as the sharer's screen framed it; a phone shows the gist rather than a smudge
-		if (shared) app.glance(innerWidth, innerHeight, innerWidth < 640 ? 0.6 : 0)
+		if (shared) app.showAll(innerWidth, innerHeight, undefined, phone() ? 0.6 : 0)
 		app.awake = false
 		app.history.clear()
 		app.unsaved = app.viewMoved = false // just loaded: nothing of this tab's to save yet
@@ -121,7 +121,7 @@ export function startSession(app: App) {
 		if (!previous?.nodes.length) return toast("Kept as your canvas.")
 		// your previous canvas stays in reach for as long as this tab is open: past the oldest undo step,
 		// or at once from the toast, as a step of its own
-		app.history.base(previous)
+		app.base(previous)
 		app.emit(false)
 		toast(
 			"Kept. Your previous canvas is the oldest undo step.",
@@ -187,6 +187,7 @@ export function startSession(app: App) {
 			else if (stored.problem === "unreadable")
 				toast("Your saved canvas could not be read. It was set aside; starting fresh.", [["OK", () => {}]])
 			else if (stored.doc && run === latest) show(stored.doc, false)
+			app.ready = true // not waiting for a shared canvas: it shows over this one
 			await followHash()
 			app.emit(false)
 		},

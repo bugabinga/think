@@ -130,15 +130,18 @@ describe("app", () => {
 		a.undo()
 		expect(a.selNodes.size).toBe(0)
 	})
-	it("a glance at a canvas too big to read opens on its busiest node, legible", () => {
+	it("a canvas too big to read opens on its busiest node, legible", () => {
 		const a = app()
 		const hub = a.addNode(3000, 0)
 		for (let k = 0; k < 3; k++) a.link([a.addNode(3000 + k * 150, 300)], hub)
 		a.addNode(-3000, 0)
-		a.glance(400, 800, 0.6)
+		a.showAll(400, 800, undefined, 0.6)
 		expect([a.view.x, a.view.y, a.view.z]).toEqual([3000, 0, 0.6])
-		a.glance(400, 800, 0) // or the whole, when that is legible enough
+		a.showAll(400, 800) // or the whole, when that is legible enough
 		expect(a.view.z).toBeLessThan(0.6)
+		const empty = app() // nothing to show: the view stays
+		empty.showAll(400, 800, undefined, 0.6)
+		expect(empty.view).toEqual({ x: 0, y: 0, z: 1 })
 	})
 	it("a name typed as a draft records nothing; done, one step", () => {
 		const a = app()
@@ -312,6 +315,34 @@ describe("undo and the layout", () => {
 		let warm = 0
 		for (let i = 0; i < a.g.nodeEnd; i++) if (cold[i] < 20) warm++
 		expect(warm).toBe(0)
+	})
+	it("undoing a hub's delete puts the layout back as it was: nothing moves", () => {
+		const a = app()
+		a.replace(generate("big", 4))
+		a.wake()
+		for (let k = 0; k < 3000; k++) a.sim.step(1 / 120)
+		a.sim.freeze()
+		let hub = 0
+		for (let i = 0; i < a.g.nodeEnd; i++) if (a.g.degree[i] > a.g.degree[hub]) hub = i
+		const before = toDoc(a.g)
+		a.select([hub])
+		a.deleteSelection()
+		for (let k = 0; k < 1200; k++) a.sim.step(1 / 120)
+		a.undo()
+		for (let k = 0; k < 1200; k++) a.sim.step(1 / 120)
+		expect(toDoc(a.g).nodes).toEqual(before.nodes)
+		expect([...a.selNodes]).toEqual([hub])
+	})
+	it("another canvas, however small or unnamed, has nothing 'back' in it", () => {
+		const a = app()
+		a.select([a.addNode(0, 0)])
+		const b = app()
+		for (let k = 0; k < 5; k++) b.addNode(k * 200, 0)
+		a.open(toDoc(b.g))
+		expect(a.selNodes.size).toBe(0)
+		a.undo()
+		a.redo()
+		expect(a.selNodes.size).toBe(0)
 	})
 })
 

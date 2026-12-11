@@ -54,6 +54,8 @@ export class App {
 
 	/** The simulation runs while awake; the frame loop puts it to sleep once still. */
 	awake = false
+	/** The saved canvas is in: what the canvas took before would be lost to it, so it takes nothing. */
+	ready = false
 	/** Something visible changed: draw a frame. */
 	dirty = true
 	/** Content or layout changed since the last save: other tabs' saves wait for it. */
@@ -63,6 +65,9 @@ export class App {
 
 	private listeners = new Set<() => void>()
 	private editKey = ""
+	/** Which canvas is shown, and which one each undo step holds: ids name the same nodes only within one. */
+	private canvas = 0
+	private canvasOf = new WeakMap<Doc, number>()
 
 	constructor(
 		private measure: Measure,
@@ -111,7 +116,7 @@ export class App {
 	}
 
 	/** Eases the view toward the followed nodes when they drift off a `w`×`h` screen, if they fit there. */
-	keepInView(w: number, h: number) {
+	keepInView(w: number, h: number, ease = 0.1) {
 		const { g, view: v } = this
 		if (this.dragging) return
 		const nodes = this.follow.filter((i) => g.alive(i))
@@ -123,8 +128,8 @@ export class App {
 		const dx = x0 < v.x - mx ? x0 - v.x + mx : x1 > v.x + mx ? x1 - v.x - mx : 0
 		const dy = y0 < v.y - my ? y0 - v.y + my : y1 > v.y + my ? y1 - v.y - my : 0
 		if (!dx && !dy) return
-		v.x += dx * 0.1
-		v.y += dy * 0.1
+		v.x += dx * ease
+		v.y += dy * ease
 		this.dirty = this.viewMoved = true
 	}
 
@@ -157,7 +162,7 @@ export class App {
 	commit(coalesce = "") {
 		if (coalesce && coalesce === this.editKey) return
 		this.editKey = coalesce
-		this.history.push(toDoc(this.g))
+		this.history.push(this.snapshot())
 	}
 
 	/**
@@ -180,35 +185,41 @@ export class App {
 		this.dirty = true
 	}
 
-	/** Replaces the canvas with `doc`, as one undo step. */
+	/** Replaces the canvas with `doc`, another one, as one undo step. */
 	open(doc: Doc) {
 		if (this.dragging) return
 		this.commit()
+		this.canvasOf.set(doc, ++canvases)
 		this.restore(doc)
 	}
 
-	/** Undo, redo or revert: back to a recorded state, which then settles where it likes. */
+	/** Records `doc`, another canvas, as the oldest undo step. */
+	base(doc: Doc) {
+		this.canvasOf.set(doc, ++canvases)
+		this.history.base(doc)
+	}
+
+	/** The canvas now, as recorded for undo: tagged with which canvas it is. */
+	private snapshot() {
+		const d = toDoc(this.g)
+		this.canvasOf.set(d, this.canvas)
+		return d
+	}
+
+	/**
+	 * Undo, redo or revert: back to a recorded state, layout and all; it was at rest, so nothing moves.
+	 * What came back is selected: a delete undone can be deleted again, or moved, at once. Unless it is
+	 * another canvas, whose ids name other nodes: nothing in it is "back".
+	 */
 	private restore(d: Doc) {
 		this.editKey = ""
-		const before = shape(toDoc(this.g))
-		const titles = this.g.title.slice()
-		this.replace(d, true)
-		const after = shape(d)
-		const changed = [...before.keys()].filter((i) => after.get(i) !== before.get(i))
-		const back = [...after.keys()].filter((i) => !before.has(i))
-		this.wake(
-			changed
-				.concat(back)
-				.filter((i) => this.g.alive(i))
-				.concat(neighbours(this.g, changed.concat(back))),
-		)
-		// what came back is selected: a delete undone can be deleted again, or moved, at once; unless it is
-		// another document, whose ids name other nodes, so that nothing in it is "back"
-		let kept = 0
-		let renamed = 0
-		for (const i of before.keys()) if (after.has(i)) titles[i] === this.g.title[i] ? kept++ : renamed++
-		if (renamed > 1 && renamed > kept) this.selNodes.clear()
-		else if (back.length) {
+		const was = new Set<number>()
+		for (let i = 0; i < this.g.nodeEnd; i++) if (this.g.alive(i)) was.add(i)
+		const other = (this.canvasOf.get(d) ?? this.canvas) !== this.canvas
+		this.canvas = this.canvasOf.get(d) ?? this.canvas
+		this.replace(d, !other)
+		const back = d.nodes.map((r) => r[0]).filter((i) => !was.has(i))
+		if (!other && back.length) {
 			this.selNodes.clear()
 			for (const i of back) this.selNodes.add(i)
 		}
@@ -217,35 +228,33 @@ export class App {
 
 	undo() {
 		if (this.dragging) return
-		const d = this.history.undo(toDoc(this.g))
+		const d = this.history.undo(this.snapshot())
 		if (d) this.restore(d)
 	}
 
 	redo() {
 		if (this.dragging) return
-		const d = this.history.redo(toDoc(this.g))
+		const d = this.history.redo(this.snapshot())
 		if (d) this.restore(d)
 	}
 
-	/** Frames every node in a screen of `w`×`h` px, at most at natural size. */
-	showAll(w: number, h: number, nodes?: Iterable<number>) {
-		const [x0, y0, x1, y1] = this.g.bounds(nodes)
+	/**
+	 * Frames every node (or `nodes`) in a screen of `w`×`h` px, at most at natural size. What does not fit
+	 * at zoom `legible` opens on its busiest node instead, the rest a pan away.
+	 */
+	showAll(w: number, h: number, nodes?: Iterable<number>, legible = 0) {
+		const { g, view } = this
+		const [x0, y0, x1, y1] = g.bounds(nodes)
 		if (x0 > x1) return
 		const [px, py] = [SAFE[0] + 20, SAFE[1] + 32] // with room to spare
-		this.view.x = (x0 + x1) / 2
-		this.view.y = (y0 + y1) / 2
-		this.view.z = clampZoom(Math.min(1, (w - px * 2) / (x1 - x0), (h - py * 2) / (y1 - y0)))
-		this.moved()
-	}
-
-	/** As showAll, but legible: what does not fit at `z` opens on its busiest node, the rest a pan away. */
-	glance(w: number, h: number, z: number) {
-		this.showAll(w, h)
-		if (this.view.z >= z) return
-		const { g } = this
-		let hub = -1
-		for (let i = 0; i < g.nodeEnd; i++) if (g.alive(i) && (hub < 0 || g.degree[i] > g.degree[hub])) hub = i
-		Object.assign(this.view, { x: g.x[hub], y: g.y[hub], z })
+		view.x = (x0 + x1) / 2
+		view.y = (y0 + y1) / 2
+		view.z = clampZoom(Math.min(1, (w - px * 2) / (x1 - x0), (h - py * 2) / (y1 - y0)))
+		if (view.z < legible) {
+			let hub = -1
+			for (let i = 0; i < g.nodeEnd; i++) if (g.alive(i) && (hub < 0 || g.degree[i] > g.degree[hub])) hub = i
+			Object.assign(view, { x: g.x[hub], y: g.y[hub], z: legible })
+		}
 		this.moved()
 	}
 
@@ -436,22 +445,8 @@ export class App {
 
 /** Room kept at the screen's sides and at its top and bottom: for the corner buttons and the toolbar. */
 export const SAFE = [40, 64] as const
-
-/** Per node: what the layout depends on (place, size, links), to tell what an undo changed. */
-function shape(doc: Doc) {
-	const links = new Map<number, string[]>()
-	const add = (i: number, to: string) => links.get(i)?.push(to) ?? links.set(i, [to])
-	for (const [a, b, t] of doc.links) {
-		add(a, `${b}:${t}`)
-		add(b, `${a}:${t}`)
-	}
-	return new Map(
-		doc.nodes.map(([i, x, y, , , title, icon]) => [
-			i,
-			JSON.stringify([x, y, title, icon, links.get(i)?.sort()]),
-		]),
-	)
-}
+/** Canvases opened so far: each one's number tags its undo steps. */
+let canvases = 0
 
 /** The nodes linked to any of `nodes`. */
 function neighbours(g: Graph, nodes: Iterable<number>) {

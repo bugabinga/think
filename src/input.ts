@@ -65,14 +65,14 @@ export class Input {
 		private trash: HTMLElement,
 	) {
 		const c = r.canvas
-		c.addEventListener("pointerdown", (e) => this.down(e))
+		c.addEventListener("pointerdown", (e) => app.ready && this.down(e))
 		c.addEventListener("pointermove", (e) => this.move(e))
 		c.addEventListener("pointerup", (e) => this.up(e))
 		c.addEventListener("pointercancel", (e) => this.up(e))
 		c.addEventListener("contextmenu", (e) => e.preventDefault())
 		c.addEventListener("wheel", (e) => this.wheel(e), { passive: false })
 		document.addEventListener("gesturestart", (e) => e.preventDefault())
-		addEventListener("keydown", (e) => this.key(e))
+		addEventListener("keydown", (e) => app.ready && this.key(e))
 		addEventListener("keyup", (e) => {
 			if (e.code === "Space") {
 				this.space = false

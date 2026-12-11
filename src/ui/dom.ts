@@ -39,3 +39,5 @@ export function iconButton(glyph: string, label: string, onclick: () => void, at
 
 /** A finger rather than a mouse: bigger targets, and no keyboard raised unasked. */
 export const coarse = () => matchMedia("(pointer: coarse)").matches
+/** The phone layout of styles.css (max-width: 640px): a bottom sheet, the toolbar alone at the bottom. */
+export const phone = () => matchMedia("(max-width: 640px)").matches
