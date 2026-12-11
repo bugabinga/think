@@ -53,6 +53,10 @@ test("the sheet edits title, icon and notes; titles widen the node", async ({ pa
 	await page.getByRole("searchbox", { name: "Search icons" }).fill("rocket")
 	await page.getByRole("option").first().click()
 	expect(await page.evaluate((a) => window.think.app.g.icon[a], a)).toBe("emoji:🚀")
+	await expect(page.getByRole("button", { name: "Icon" })).toBeFocused() // focus stays in the sheet
+	const count = (await state(page)).nodes.length
+	await page.keyboard.press("n") // a canvas key: nothing here
+	expect((await state(page)).nodes).toHaveLength(count)
 	await page.getByRole("button", { name: "Icon" }).click()
 	await page.getByRole("button", { name: "Icons", exact: true }).click()
 	await page.getByRole("searchbox", { name: "Search icons" }).fill("house")
@@ -309,7 +313,7 @@ test("a long name typed at the screen's edge brings the view along", async ({ pa
 })
 
 test("messages keep clear of the open sheet on a wide, short screen", async ({ page }) => {
-	await page.setViewportSize({ width: 844, height: 390 })
+	await page.setViewportSize({ width: 768, height: 390 })
 	await page.mouse.click(300, 200)
 	await page.keyboard.type("Seen")
 	await page.keyboard.press("Enter")
@@ -320,7 +324,9 @@ test("messages keep clear of the open sheet on a wide, short screen", async ({ p
 		t.textContent = "Two fingers pan. One finger cuts links."
 		t.classList.add("show")
 	})
-	const toast = (await page.locator("#toast").boundingBox()) as { x: number; width: number }
+	const toast = (await page.locator("#toast").boundingBox()) as { x: number; y: number; width: number }
 	const sheet = (await page.locator("#sheet").boundingBox()) as { x: number }
+	const redo = (await page.locator("#redo").boundingBox()) as { y: number; height: number }
 	expect(toast.x + toast.width).toBeLessThanOrEqual(sheet.x)
+	expect(toast.y).toBeGreaterThanOrEqual(redo.y + redo.height) // and clear of the corner buttons
 })

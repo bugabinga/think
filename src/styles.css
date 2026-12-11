@@ -163,6 +163,9 @@ svg {
 		left: calc((100vw - min(400px, 100vw - 20px) - 10px) / 2);
 		max-width: calc(100vw - min(400px, 100vw - 20px) - 30px);
 	}
+	body:has(.sheet:not([hidden])) .messages {
+		top: calc(max(14px, env(safe-area-inset-top)) + 52px); /* off centre: below the corner buttons */
+	}
 }
 /* beside the sheet on a mid-width screen the toolbar has a phone's room: it packs as on a phone */
 @media (min-width: 641px) and (max-width: 1000px) {

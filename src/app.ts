@@ -281,6 +281,9 @@ export class App {
 		this.fx.push({ k: "ring", i: target, t0, d: 320 })
 		this.follow = target
 		this.followAlone = false
+		// the target holds while what was linked finds its place around it: held, a light leaf just dropped
+		// would shove a heavy hub across the canvas
+		this.sim.plant([target])
 		this.wake([...added, target])
 		this.emit()
 	}

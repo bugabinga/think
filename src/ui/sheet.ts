@@ -31,11 +31,16 @@ export class Sheet {
 	private picking = false
 	private source: IconSource = SOURCES[0]
 	private query = ""
+	/** A press began in the sheet since it opened: the tap that opened it may end over it, and is no edit. */
+	private pressed = false
 
 	constructor(
 		private el: HTMLElement,
 		private app: App,
 	) {
+		el.addEventListener("pointerdown", () => {
+			this.pressed = true
+		})
 		el.addEventListener("keydown", (e) => {
 			if (e.key !== "Escape") return
 			e.stopPropagation() // one layer at a time: the notes editor, the icon picker, then the sheet
@@ -61,8 +66,11 @@ export class Sheet {
 
 	show() {
 		this.open = true
+		this.pressed = false
 		this.sync()
 		if (this.node >= 0) this.onShow(this.node, this.el.getBoundingClientRect())
+		// on touch, no keyboard rising over every sheet opened: the title is a tap away
+		if (matchMedia("(pointer: coarse)").matches) return this.el.focus()
 		const t = this.el.querySelector<HTMLInputElement>(".title")
 		t?.focus()
 		t?.setSelectionRange(t.value.length, t.value.length)
@@ -141,6 +149,7 @@ export class Sheet {
 			onclick: () => this.close(),
 		})
 		close.append(svg(CLOSE))
+		const had = this.el.contains(document.activeElement) // a rebuild must not drop focus to the canvas
 		const body = h("div", { class: "body" })
 		// the notes fill the body: a click anywhere in it, around them too, edits them
 		body.addEventListener("click", (e) => {
@@ -151,6 +160,7 @@ export class Sheet {
 			...(this.picking ? [this.picker()] : []),
 			body,
 		)
+		if (had && !this.picking) iconBtn.focus() // an icon picked, or the picker closed: back where it opened
 		this.note(body)
 	}
 
@@ -256,7 +266,7 @@ export class Sheet {
 			"aria-label": "Edit notes",
 		})
 		const edit = (e: Event) => {
-			if ((e.target as HTMLElement).closest("a")) return
+			if ((e.target as HTMLElement).closest("a") || (e.type === "click" && !this.pressed)) return
 			this.editing = true
 			this.note(body)
 		}

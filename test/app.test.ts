@@ -17,6 +17,30 @@ describe("app", () => {
 		a.select([m])
 		expect(a.fresh).toBe(-1)
 	})
+	it("a hub holds while leaves dropped on one side of it find their places", () => {
+		const a = app()
+		const hub = a.addNode(0, 0)
+		a.setTitle(hub, "Hub idea")
+		const settle = () => {
+			for (let f = 0; f < 60 * 25; f++) {
+				a.sim.step(1 / 120)
+				a.sim.step(1 / 120)
+				if (a.sim.settled()) break
+			}
+			a.sim.unplant()
+			a.sim.freeze()
+		}
+		settle()
+		for (let k = 0; k < 14; k++) {
+			const i = a.addNode(0, 20 * ((k % 3) - 1))
+			a.setTitle(i, `Leaf number ${k}`)
+			a.g.x[i] = a.g.x[hub] + a.g.hw[hub] + a.g.hw[i] + 8 // dropped just beside it, on the right
+			a.sim.plant([i]) // as a drop does
+			a.link([i], hub, false)
+			settle()
+		}
+		expect(Math.hypot(a.g.x[hub], a.g.y[hub])).toBeLessThan(300) // the leaf held instead: 979
+	})
 	it("spaces around a name are dropped, as typed: from the sheet as from the namer", () => {
 		const a = app()
 		const n = a.addNode(0, 0)

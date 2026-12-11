@@ -74,3 +74,24 @@ test("touch targets are at least 44 px tall: toolbar and message actions", async
 	expect(((await act.boundingBox()) as { height: number }).height).toBeGreaterThanOrEqual(44)
 	expect(errors).toEqual([])
 })
+
+test("a double tap low on the screen opens the sheet showing the notes, with no keyboard", async ({
+	page,
+}) => {
+	const errors = await open(page)
+	const h = page.viewportSize()?.height ?? 0
+	await page.touchscreen.tap(190, h * 0.7)
+	await page.evaluate(() => {
+		const app = window.think.app
+		app.setNote(app.g.nodeEnd - 1, "# Plan\n\nsome *notes*")
+	})
+	await page.waitForTimeout(450)
+	await page.touchscreen.tap(190, h * 0.7)
+	await page.touchscreen.tap(190, h * 0.7) // the second tap ends where the sheet now is
+	await expect(page.locator("#sheet")).toBeVisible()
+	await page.waitForTimeout(300)
+	await expect(page.locator("#sheet textarea")).toHaveCount(0)
+	await expect(page.locator("#sheet .md h1")).toHaveText("Plan")
+	await expect(page.locator("#sheet .title")).not.toBeFocused()
+	expect(errors).toEqual([])
+})
