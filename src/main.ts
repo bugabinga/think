@@ -1,6 +1,7 @@
 import "@fontsource-variable/space-grotesk"
 import "./styles.css"
 import { App } from "./app"
+import type { View } from "./core/doc"
 import { STEP } from "./core/physics"
 import { whenIconsLoad } from "./icons"
 import { Input } from "./input"
@@ -46,12 +47,18 @@ input.onFind = $("find-btn").onclick = () => finder.open()
 
 /* side cards: gestures, and physics tuning in development builds */
 const cards = [$("help")]
+/** Focus in a card leaves it at once: the next key is the canvas's, not a hidden card's. */
+const leaveCards = () => {
+	const f = document.activeElement
+	if (f instanceof HTMLElement && cards.some((c) => c.contains(f))) f.blur()
+}
 const toggleCard = (card: HTMLElement) => {
 	for (const c of cards) c.hidden = c === card ? !c.hidden : true
 }
 input.onHelp = $("help-btn").onclick = () => {
 	toggleCard(cards[0])
-	if (!cards[0].hidden) $("help-close").focus() // read on, or close it at once
+	if (cards[0].hidden) leaveCards()
+	else $("help-close").focus() // read on, or close it at once
 }
 $("help-close").onclick = () => {
 	cards[0].hidden = true
@@ -68,6 +75,7 @@ if (import.meta.env.DEV) {
 // nothing happens unseen behind it
 const closeCards = (e: Event) => {
 	if (cards.every((c) => c.hidden)) return
+	leaveCards()
 	for (const c of cards) c.hidden = true
 	e.stopPropagation()
 }
@@ -101,11 +109,11 @@ sheet.onClose = () => {
 	}
 	panBack = null
 }
-let shownAt = { x: 0, y: 0, z: 0 } // the view as the sheet last left it
+let shownAt: View | null = null // the view as the sheet last left it
 sheet.onShow = (i, s, again) => {
 	const { view } = app
 	// grown again, it follows its node only while the view is its own: a pan of yours stays
-	if (again && (view.x !== shownAt.x || view.y !== shownAt.y || view.z !== shownAt.z)) return
+	if (again && (!shownAt || view.x !== shownAt.x || view.y !== shownAt.y || view.z !== shownAt.z)) return
 	keepClear(i, s)
 	shownAt = { ...view }
 }

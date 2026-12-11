@@ -549,6 +549,7 @@ export class Input {
 		// focus, not the event's target: a field may hand its key on by giving up focus (see Namer)
 		const t = document.activeElement as HTMLElement | null
 		if (t?.closest?.("input,textarea,[contenteditable]")) return
+		if (t?.closest?.(".card") && ev.key !== "?") return // the card over the canvas keeps its keys
 		const app = this.app
 		const mod = ev.metaKey || ev.ctrlKey
 		// in the sheet only shortcuts with Ctrl/Cmd are global; a focused control keeps the keys that activate it

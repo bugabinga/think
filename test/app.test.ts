@@ -364,6 +364,18 @@ describe("undo and the layout", () => {
 		for (let i = 0; i < a.g.nodeEnd; i++) if (cold[i] < 20) warm++
 		expect(warm).toBe(0)
 	})
+	it("an undo to a step taken mid-settle settles on, however soon it comes", () => {
+		const a = app()
+		const hub = a.addNode(0, 0)
+		const leaf = a.addNode(900, 0)
+		a.link([leaf], hub)
+		for (let k = 0; k < 10; k++) a.sim.step(1 / 120)
+		a.select([hub])
+		a.setColor(3)
+		a.undo() // before anything moved since
+		for (let k = 0; k < 4000; k++) a.sim.step(1 / 120)
+		expect(Math.hypot(a.g.x[leaf] - a.g.x[hub], a.g.y[leaf] - a.g.y[hub])).toBeLessThan(200)
+	})
 	it("another canvas comes back with its view", () => {
 		const a = app()
 		a.addNode(0, 0)

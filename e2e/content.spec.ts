@@ -425,21 +425,26 @@ test("? opens and closes the help", async ({ page }) => {
 })
 
 test("the help takes keys that work it, and Escape from anywhere closes it", async ({ page }) => {
+	await page.keyboard.press("n")
+	await page.keyboard.type("A")
+	await page.keyboard.press("Enter")
 	await page.locator("#canvas").focus()
 	await page.keyboard.press("?")
-	await page.keyboard.press("ArrowDown") // reading on: it stays
-	await page.keyboard.press("PageDown")
-	await expect(page.locator("#help")).toBeVisible()
+	const before = await state(page)
+	for (const k of ["ArrowDown", "PageDown", "Delete", "Home", "F2", "Control+z"]) {
+		await page.keyboard.press(k)
+		expect(await state(page), k).toEqual(before)
+	}
+	await expect(page.locator("#help")).toBeVisible() // reading on: it stays, and nothing happens behind it
+	await expect(page.locator("#help-close")).toBeFocused()
 	await page.keyboard.press("Escape")
 	await expect(page.locator("#help")).toBeHidden()
 	// opened while typing in a field, Escape closes it there too, the field left as it was
-	await page.keyboard.press("n")
-	await page.keyboard.press("Escape")
-	await page.keyboard.press("Control+f")
+	await page.keyboard.press("Control+f") // at once: the closed card has none of it
+	await expect(page.locator(".find input")).toBeFocused()
 	await page.evaluate(() => {
 		;(document.getElementById("help") as HTMLElement).hidden = false
 	})
-	await expect(page.locator(".find input")).toBeFocused()
 	await page.keyboard.press("Escape")
 	await expect(page.locator("#help")).toBeHidden()
 	await expect(page.locator(".find")).toBeVisible()
@@ -511,6 +516,11 @@ test("a store that stalls never costs the saved canvas", async ({ page, context 
 		IDBObjectStore.prototype.get = () => ({}) as IDBRequest
 	})
 	await page.getByRole("button", { name: "Back to mine" }).click()
+	// said, and still on the shared canvas, under its link: nothing pretends to be yours
+	await expect(page.locator("#toast")).toContainText("not answering", { timeout: 5000 })
+	await expect(page.locator("#banner")).toBeVisible()
+	expect(page.url()).toBe(url)
+	await page.getByRole("button", { name: "Keep" }).click() // nor kept over it
 	await page.waitForTimeout(3500)
 	await page.mouse.click(600, 650) // whatever happens here
 	await page.waitForTimeout(600)
@@ -544,4 +554,24 @@ test("a store that does not answer at the start is not waited for, nor written t
 			}),
 	)
 	expect((kept as { nodes: unknown[] }[]).map((d) => d.nodes.length)).toEqual([1]) // as it was
+})
+
+test("a save that failed is tried again when the page is left", async ({ page }) => {
+	await page.evaluate(() => {
+		const w = window as unknown as { put: typeof IDBObjectStore.prototype.put }
+		w.put = IDBObjectStore.prototype.put
+		IDBObjectStore.prototype.put = () => {
+			throw new DOMException("full", "QuotaExceededError")
+		}
+	})
+	await place(page, [[400, 300]])
+	await expect(page.locator("#toast")).toContainText("not keeping")
+	await page.waitForTimeout(2000) // every save meanwhile fails too
+	await page.evaluate(() => {
+		IDBObjectStore.prototype.put = (window as unknown as { put: typeof IDBObjectStore.prototype.put }).put
+		dispatchEvent(new Event("pagehide")) // the store is back: leaving saves
+	})
+	await page.waitForTimeout(300)
+	await page.reload()
+	await expect.poll(async () => (await state(page)).nodes.length).toBe(1)
 })

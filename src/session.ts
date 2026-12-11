@@ -40,21 +40,22 @@ export function startSession(app: App) {
 		const content = app.unsaved
 		app.unsaved = app.viewMoved = false
 		// other tabs follow content; a view of this tab's own is nothing for them to reload
-		if (await saveLocal(app.doc())) content && tabs.postMessage("saved")
-		else if (!unkept) {
-			unkept = true // said once: every later save fails the same way
-			toast(
-				"This browser is not keeping your canvas (private window or full storage). A share link keeps it.",
-				[["OK", () => {}]],
-			)
-		}
+		if (await saveLocal(app.doc())) return content && tabs.postMessage("saved")
+		app.unsaved ||= content // tried again by the next save: leaving the page, or the next change
+		if (unkept) return // said once: every later save fails the same way
+		unkept = true
+		toast(
+			"This browser is not keeping your canvas (private window or full storage). A share link keeps it.",
+			[["OK", () => {}]],
+		)
 	}
 	// a tab with unsaved content keeps it, and its next save wins; one whose view only moved follows
 	tabs.onmessage = async () => {
-		if (viewing || app.unsaved || app.dragging) return
+		const busy = () => viewing || app.unsaved || app.dragging
+		if (busy()) return
 		const run = latest // not a step of its own: a share link opening meanwhile must not be cancelled
-		const { doc } = await loadLocal()
-		if (!doc || run !== latest || viewing || app.unsaved || sameContent(doc, app.doc())) return
+		const { doc } = await load()
+		if (!doc || run !== latest || busy() || sameContent(doc, app.doc())) return
 		// keeps this tab's view and selection; the layout stays as saved, for the other tab to settle:
 		// settling here too would save, and the two tabs would follow each other forever
 		app.replace(doc, true)
@@ -78,11 +79,24 @@ export function startSession(app: App) {
 		app.emit(false)
 	}
 	const clearHash = () => history.replaceState(null, "", location.pathname + location.search)
-	/** Loads your own canvas; undefined if this step was overtaken by a newer one. */
+	/** Your own canvas, from a store that may not answer, as can happen: it is not waited for. */
+	const load = () =>
+		Promise.race([
+			loadLocal(),
+			new Promise<Stored>((done) => setTimeout(done, PATIENCE, { doc: null, problem: "stuck" })),
+		])
+	const stuck = () =>
+		toast("Your saved canvas is not answering. Reload to try again; changes here are not saved.", [
+			["OK", () => {}],
+		])
+	/** Loads your own canvas; undefined if this step was overtaken by a newer one, or the store is stuck. */
 	const own = async () => {
 		const run = ++latest
-		const stored = await loadLocal()
-		return run === latest ? stored : undefined
+		const stored = await load()
+		if (run !== latest) return
+		if (stored.problem !== "stuck") return stored
+		writable = false // nor written to, over what it holds
+		stuck()
 	}
 	const home = async () => {
 		const got = await own()
@@ -137,9 +151,11 @@ export function startSession(app: App) {
 	$("back").onclick = async () => {
 		const edited = warned ? app.doc() : null // changes to the shared canvas, never saved
 		const hash = location.hash
+		const got = await own()
+		if (!got) return // still on the shared canvas, and its link
 		clearHash()
-		await home()
-		if (edited && !viewing)
+		show(got.doc ?? EMPTY, false)
+		if (edited)
 			toast(
 				"Back to your canvas. Your changes to the shared one were not kept.",
 				[
@@ -182,15 +198,10 @@ export function startSession(app: App) {
 		save,
 		async start() {
 			const run = ++latest
-			// a store that does not answer, as can happen, is not waited for; nor written to, over what it holds
-			const stuck = new Promise<Stored>((done) => setTimeout(done, PATIENCE, { doc: null, problem: "stuck" }))
-			const stored = await Promise.race([loadLocal(), stuck])
+			const stored = await load()
 			// whatever opens meanwhile: this is what the store allows
 			writable = stored.problem !== "locked" && stored.problem !== "stuck"
-			if (stored.problem === "stuck")
-				toast("Your saved canvas is not answering. Reload to try again; changes here are not saved.", [
-					["OK", () => {}],
-				])
+			if (stored.problem === "stuck") stuck()
 			else if (stored.problem === "locked")
 				toast("Your saved canvas could not be read. It is left untouched; changes here are not saved.", [
 					["OK", () => {}],

@@ -207,6 +207,24 @@ export class Simulation {
 		this.anyWarm = false
 	}
 
+	/** The nodes still moving freely, to warm again with `thaw` when an undo goes back to them. */
+	warmIds(): number[] {
+		this.sync()
+		const ids = []
+		for (let i = 0; i < this.g.nodeEnd; i++) if (this.cold[i] <= EXHAUST && this.g.alive(i)) ids.push(i)
+		return ids
+	}
+
+	/** Warms exactly `nodes`, none around them. */
+	thaw(nodes: number[]) {
+		if (!nodes.length) return
+		this.sync()
+		this.idle = 0
+		this.sampledAt = -1
+		this.anyWarm = true
+		for (const i of nodes) if (i < this.g.nodeEnd) this.cold[i] = 0
+	}
+
 	/**
 	 * Marks user interaction: undoes cooling, so the layout reacts at full strength. Only around `nodes`,
 	 * if given (see HOPS, HEAT; without what is merely `near` them: those it moves only once it bumps into

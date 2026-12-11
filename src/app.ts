@@ -190,16 +190,16 @@ export class App {
 	open(doc: Doc) {
 		if (this.dragging) return
 		this.commit()
-		this.restore({ ...doc, canvas: ++canvases, moving: false })
+		this.restore({ ...doc, canvas: ++canvases, warm: [] })
 	}
 
 	/** Records `doc`, another canvas, as the oldest undo step. */
 	base(doc: Doc) {
-		this.history.base({ ...doc, canvas: ++canvases, moving: false })
+		this.history.base({ ...doc, canvas: ++canvases, warm: [] })
 	}
 
 	private snapshot(): Snapshot {
-		return { ...toDoc(this.g, this.view), canvas: this.canvas, moving: this.awake }
+		return { ...toDoc(this.g, this.view), canvas: this.canvas, warm: this.awake ? this.sim.warmIds() : [] }
 	}
 
 	/**
@@ -213,8 +213,8 @@ export class App {
 		this.canvas = d.canvas
 		const g = this.g
 		const back = other ? [] : d.nodes.map((r) => r[0]).filter((i) => !g.alive(i))
-		// recorded on its way to rest: what it holds apart from now goes on there; the rest stays put
-		const moved = d.moving
+		// recorded on its way to rest: what moved then goes on, and so does what differs from now
+		const moved = d.warm.length
 			? d.nodes
 					.filter(([i, x, y]) => !g.alive(i) || Math.abs(g.x[i] - x) > 1 || Math.abs(g.y[i] - y) > 1)
 					.map((r) => r[0])
@@ -224,7 +224,10 @@ export class App {
 			this.selNodes.clear()
 			for (const i of back) this.selNodes.add(i)
 		}
-		if (moved.length) this.wake(moved)
+		if (d.warm.length) {
+			this.sim.thaw(d.warm) // what was moving then goes on, from where it was
+			this.wake(moved)
+		}
 		this.emit()
 	}
 
@@ -453,11 +456,11 @@ let canvases = 0
 
 /**
  * An undo step: the canvas as it was, with which canvas it is (ids name the same nodes only within one)
- * and whether its layout was still moving then.
+ * and which of its nodes were still moving then.
  */
 interface Snapshot extends Doc {
 	canvas: number
-	moving: boolean
+	warm: number[]
 }
 
 /** The nodes linked to any of `nodes`. */
