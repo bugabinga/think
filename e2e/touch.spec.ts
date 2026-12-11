@@ -33,6 +33,15 @@ test("touch: tap places, long-press selects, two fingers pinch-zoom", async ({ p
 	expect(errors).toEqual([])
 })
 
+test("touch: Help stays reachable with a node selected", async ({ page }) => {
+	await open(page)
+	await page.touchscreen.tap(200, 300)
+	await tick(page, 300)
+	await page.getByRole("button", { name: "Gestures" }).tap({ timeout: 2500 })
+	await expect(page.locator("#help")).toBeVisible()
+	expect((await state(page)).sel).toEqual([0])
+})
+
 test("messages fit the phone screen and leave the corner buttons free", async ({ page }) => {
 	await open(page)
 	await page.evaluate(() => {

@@ -19,6 +19,9 @@ function iconCanvas(ref: string, color: string, size = 22) {
 
 const ink = () => getComputedStyle(document.body).color
 
+type TextField = HTMLInputElement | HTMLTextAreaElement
+type TextEdit = { seen: string; writing: boolean; composing: boolean; superseded: boolean }
+
 /**
  * The node sheet: title, icon and markdown notes of the selected node. All node content is edited here. Stays open while one node after another is selected; closes when none is.
  */
@@ -29,6 +32,7 @@ export class Sheet {
 	private editing = false
 	private lastIcon = ""
 	private lastNote = ""
+	private fields = new WeakMap<TextField, TextEdit>()
 	private picking = false
 	private source: IconSource = SOURCES[0]
 	private query = ""
@@ -115,7 +119,7 @@ export class Sheet {
 		this.onClose()
 	}
 
-	/** Follows the selection; rebuilds when the node changes, leaves focused fields alone otherwise. */
+	/** Follows selection and synchronizes room fields without replacing their controls. */
 	sync() {
 		if (!this.open) return
 		const { selNodes, selLinks, g } = this.app
@@ -126,14 +130,16 @@ export class Sheet {
 				this.node = -1
 				this.link = e
 				this.editing = this.picking = false
-				const field = this.titleField("Link label", g.linkLabels.get(e) ?? "", (text) =>
-					this.app.setLinkLabel(e, text),
+				const field = this.titleField(
+					"Link label",
+					() => g.linkLabels.get(e) ?? "",
+					(text) => this.app.setLinkLabel(e, text),
 				)
 				this.el.setAttribute("aria-label", "Link")
 				this.el.replaceChildren(h("header", {}, field), this.closeButton())
 			} else {
 				const field = this.el.querySelector<HTMLInputElement>(".title")
-				if (field && field !== document.activeElement) field.value = g.linkLabels.get(e) ?? ""
+				this.syncText(field, g.linkLabels.get(e) ?? "")
 			}
 			return
 		}
@@ -142,32 +148,120 @@ export class Sheet {
 		if (i === undefined || selNodes.size !== 1 || selLinks.size || !g.alive(i)) return this.close()
 		this.el.hidden = false
 		const changedNode = i !== this.node
-		const changedContent = this.lastIcon !== g.icon[i] || this.lastNote !== g.note[i]
+		const changedIcon = this.lastIcon !== g.icon[i]
+		const changedNote = this.lastNote !== g.note[i]
 		this.node = i
 		this.lastIcon = g.icon[i]
 		this.lastNote = g.note[i]
-		if (changedNode) this.editing = this.picking = false
-		if (this.editing || this.picking) return // don't replace an active field
-		if (changedNode || changedContent) return this.build()
-		const title = this.el.querySelector<HTMLInputElement>(".title")
-		if (title && document.activeElement !== title && title.value !== g.title[i]) title.value = g.title[i]
+		if (changedNode) {
+			this.editing = this.picking = false
+			return this.build()
+		}
+		if (this.app.roomEditing) {
+			this.syncText(this.el.querySelector<HTMLInputElement>(".title"), g.title[i])
+			if (this.editing) this.syncText(this.el.querySelector<HTMLTextAreaElement>(".note"), g.note[i])
+			else if (changedNote) {
+				const body = this.el.querySelector<HTMLElement>(".body")
+				if (body) this.note(body)
+			}
+			const icon = changedIcon && this.el.querySelector(".icon-btn")
+			if (icon) this.paintIcon(icon)
+			return
+		}
+		if (this.editing || this.picking) return
+		if (changedIcon || changedNote) return this.build()
+		this.syncText(this.el.querySelector<HTMLInputElement>(".title"), g.title[i])
 	}
 
-	private titleField(label: string, value: string, update: (value: string) => void) {
-		return h("input", {
+	private titleField(label: string, read: () => string, write: (value: string) => void) {
+		const field = h("input", {
 			class: "title",
-			value,
 			placeholder: label,
 			maxlength: LIMITS.title,
 			"aria-label": label,
 			spellcheck: "false",
-			oninput: (e) => update((e.target as HTMLInputElement).value),
 			onblur: () => this.app.seal(),
 			onkeydown: (e) => {
 				const k = e as KeyboardEvent
 				if (k.key === "Enter" && !k.isComposing) (e.target as HTMLInputElement).blur()
 			},
 		})
+		this.bindText(field, read, write)
+		return field
+	}
+
+	private bindText(field: TextField, read: () => string, write: (text: string) => void) {
+		field.value = read()
+		const edit: TextEdit = { seen: field.value, writing: false, composing: false, superseded: false }
+		this.fields.set(field, edit)
+		const send = () => {
+			edit.writing = true
+			try {
+				write(field.value)
+			} finally {
+				edit.writing = false
+				edit.seen = read()
+			}
+		}
+		field.addEventListener("compositionstart", () => {
+			if (!this.app.roomEditing) return
+			edit.composing = true
+			edit.superseded = false
+		})
+		field.addEventListener("compositionend", () => {
+			if (!edit.composing) return
+			edit.composing = false
+			if (!this.el.contains(field)) return
+			if (edit.superseded) this.replaceText(field, read())
+			else send()
+		})
+		field.addEventListener("input", (event) => {
+			if (this.app.roomEditing) {
+				if (!this.el.contains(field)) return
+				const input = event as InputEvent
+				if (edit.composing || input.isComposing) return
+				// Some engines dispatch a final composition input after compositionend.
+				if (edit.superseded && input.inputType?.includes("Composition")) {
+					this.replaceText(field, read())
+					return
+				}
+				edit.superseded = false
+			}
+			send()
+		})
+	}
+
+	private syncText(field: TextField | null, value: string) {
+		if (!field) return
+		const edit = this.fields.get(field)
+		if (!this.app.roomEditing || !edit) {
+			if (field !== document.activeElement) this.replaceText(field, value)
+			return
+		}
+		const changed = edit.seen !== value
+		edit.seen = value
+		if (edit.writing) return // keep the user's raw input when App trims a local title or label
+		if (edit.composing) {
+			edit.superseded ||= changed
+			return
+		}
+		if (changed || field !== document.activeElement) this.replaceText(field, value)
+	}
+
+	private replaceText(field: TextField, value: string) {
+		if (field.value === value) return
+		const { selectionStart, selectionEnd, selectionDirection, scrollTop } = field
+		field.value = value
+		if (field === document.activeElement && selectionStart !== null && selectionEnd !== null) {
+			field.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined)
+			field.scrollTop = scrollTop
+		}
+	}
+
+	private paintIcon(button: Element) {
+		const g = this.app.g
+		const ref = g.icon[this.node]
+		button.replaceChildren(ref ? iconCanvas(ref, ink()) : svg(SMILE))
 	}
 
 	private closeButton() {
@@ -183,11 +277,15 @@ export class Sheet {
 		const { app } = this
 		const g = app.g
 		this.el.setAttribute("aria-label", "Node")
-		const title = this.titleField("Title", g.title[i], (text) => {
-			const radius = g.radius(i)
-			app.setTitle(i, text)
-			if (g.radius(i) > radius) this.onShow(i, this.el.getBoundingClientRect(), true)
-		})
+		const title = this.titleField(
+			"Title",
+			() => g.title[i],
+			(text) => {
+				const radius = g.radius(i)
+				app.setTitle(i, text)
+				if (g.radius(i) > radius) this.onShow(i, this.el.getBoundingClientRect(), true)
+			},
+		)
 		const iconBtn = h("button", {
 			class: "icon-btn",
 			title: "Icon",
@@ -198,7 +296,7 @@ export class Sheet {
 				this.build()
 			},
 		})
-		iconBtn.append(g.icon[i] ? iconCanvas(g.icon[i], ink()) : svg(SMILE))
+		this.paintIcon(iconBtn)
 		const had = this.el.contains(document.activeElement) // a rebuild must not drop focus to the canvas
 		const body = h("div", { class: "body" })
 		// the notes fill the body: a click anywhere in it, around them too, edits them
@@ -290,14 +388,17 @@ export class Sheet {
 				maxlength: LIMITS.note,
 				"aria-label": "Notes",
 				spellcheck: "true",
-				oninput: (e) => app.setNote(i, (e.target as HTMLTextAreaElement).value),
 				onblur: () => {
 					app.seal()
 					this.editing = false
 					this.note(body)
 				},
 			})
-			ta.value = text
+			this.bindText(
+				ta,
+				() => app.g.note[i],
+				(value) => app.setNote(i, value),
+			)
 			body.replaceChildren(ta)
 			ta.focus()
 			return

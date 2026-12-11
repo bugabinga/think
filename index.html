@@ -12,7 +12,7 @@
 	</head>
 	<body>
 		<canvas id="canvas" aria-label="Canvas of linked ideas: N adds one, arrows move between them, ? shows how"></canvas>
-		<div id="hint" class="hint">Tap anywhere to place a node</div>
+		<div id="hint" class="hint"><span>Tap to place an idea<br><small>Drag one idea near another to link them</small></span></div>
 		<div class="corner tl">
 			<button type="button" id="undo" aria-label="Undo" title="Undo (Ctrl/Cmd+Z)" disabled></button>
 			<button type="button" id="redo" aria-label="Redo" title="Redo (Shift+Ctrl/Cmd+Z)" disabled></button>
@@ -21,6 +21,7 @@
 			<button type="button" id="find-btn" aria-label="Find" title="Find in names and notes (Ctrl/Cmd+F)" hidden></button>
 			<button type="button" id="fit" aria-label="Show all" title="Show all (Home)" hidden></button>
 			<button type="button" id="share" aria-label="Share" title="Copy a link to this canvas"></button>
+			<button type="button" id="room-launch" aria-label="Start live room" title="Start live room" aria-haspopup="dialog" hidden></button>
 		</div>
 		<div class="corner bl">
 			<button type="button" id="help-btn" aria-label="Gestures" title="Gestures"></button>
@@ -33,17 +34,19 @@
 				<dt>Yank fast</dt><dd>Pulled links turn red, then snap</dd>
 				<dt>Swipe empty space</dt><dd>Blade: cuts the links it crosses</dd>
 				<dt>Drag node</dt><dd>Drop on the bin to delete</dd>
-				<dt>Select a link</dt><dd>Its type and direction</dd>
+				<dt id="help-branch">Branch</dt><dd>Grow a linked idea from the selection</dd>
+				<dt id="help-spotlight">Spotlight</dt><dd>Show neighbours, then two hops, then all</dd>
+				<dt>Select a link</dt><dd>Type, direction and label</dd>
 				<dt><span class="m">Shift-click</span><span class="t">Long-press</span></dt><dd>Add to selection, or remove</dd>
 				<dt><span class="m">Space-drag</span><span class="t">2 fingers</span></dt><dd>Pan</dd>
 				<dt><span class="m">Wheel</span><span class="t">Pinch</span></dt><dd>Zoom<span class="m">, or + − 0; Home shows all</span></dd>
-				<dt>Double <span class="m">click</span><span class="t">tap</span></dt><dd>Open: title, icon, notes</dd>
+				<dt>Double <span class="m">click</span><span class="t">tap</span></dt><dd>Edit a node or link label</dd>
 			</dl>
 			<dl class="m keys">
-				<dt>N</dt><dd>New node</dd>
+				<dt>N · B · S</dt><dd>New idea · branch · spotlight</dd>
 				<dt>Arrows</dt><dd>Next node; with Shift, add it</dd>
 				<dt>L</dt><dd>Link the selection to the last one</dd>
-				<dt>F2 · Enter</dt><dd>Open node</dd>
+				<dt>F2 · Enter</dt><dd>Edit selected node or link</dd>
 				<dt>Del · Esc</dt><dd>Delete · let go</dd>
 				<dt>Ctrl/Cmd+Z</dt><dd>Undo; with Shift, redo</dd>
 				<dt>Ctrl/Cmd+A</dt><dd>Select all</dd>
@@ -54,6 +57,7 @@
 		<aside id="sheet" class="sheet glass" hidden tabindex="-1" aria-label="Node"></aside>
 		<div id="trash" class="trash glass" aria-hidden="true"></div>
 		<div class="messages">
+			<fieldset id="room-controls" class="room-controls" aria-label="Live collaboration" hidden></fieldset>
 			<div id="banner" class="banner glass" role="status" hidden>
 				<span>Viewing a shared canvas</span>
 				<button type="button" id="keep" class="act">Keep as mine</button>

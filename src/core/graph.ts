@@ -53,6 +53,13 @@ export class Graph {
 	type!: Uint8Array
 	linkAlive!: Uint8Array
 
+	/** Birth stamps distinguish different occupants of a recycled slot. Undo can restore a stamp. */
+	readonly nodeBirth: number[] = []
+	readonly linkBirth: number[] = []
+	/** Bumped when entity-to-slot bindings change, not on link field edits or motion. */
+	entities = 0
+	private protectedTear?: number
+
 	/** Bumped on every structural change (links added, removed, retyped or flipped). */
 	topology = 0
 
@@ -123,7 +130,9 @@ export class Graph {
 	radius(i: number) {
 		// Budget 8 world pixels per character plus inset, without making layout depend on a loaded font.
 		const letters = this.icon[i] ? 0 : this.title[i].length
-		return Math.max(NODE_SIZE / 2, Math.min(76, 12 + 4 * letters))
+		const contentRadius = Math.max(NODE_SIZE / 2, Math.min(76, 12 + 4 * letters))
+		const degree = this.degree[i]
+		return contentRadius + (degree <= 1 ? 0 : 4 * Math.log2(Math.min(16, degree)))
 	}
 
 	addNode(x: number, y: number, at?: number): number {
@@ -147,6 +156,7 @@ export class Graph {
 		this.flags[i] = F.Alive
 		this.degree[i] = 0
 		this.title[i] = this.icon[i] = this.note[i] = ""
+		this.nodeBirth[i] = ++this.entities
 		return i
 	}
 
@@ -167,6 +177,7 @@ export class Graph {
 			this.title[i] = this.icon[i] = this.note[i] = ""
 			this.freeNodes.push(i)
 		}
+		if (gone.size) this.entities++
 	}
 
 	linkBetween(a: number, b: number): number {
@@ -182,6 +193,7 @@ export class Graph {
 		this.b[e] = b
 		this.type[e] = type
 		this.linkAlive[e] = 1
+		this.linkBirth[e] = ++this.entities
 		this.incident[a] ??= new Map()
 		this.incident[b] ??= new Map()
 		this.incident[a].set(b, e)
@@ -192,14 +204,25 @@ export class Graph {
 		return e
 	}
 
-	removeLink(e: number) {
+	/** Called by App's tear callback, which runs immediately before the simulation removes the link. */
+	protectTear(e: number) {
+		this.protectedTear = e
+	}
+
+	removeLink(e: number, keepMotion = false) {
+		if (this.protectedTear === e) {
+			this.protectedTear = undefined
+			return
+		}
 		if (!this.linkAlive[e]) return
 		this.linkAlive[e] = 0
 		this.linkLabels.delete(e)
 		this.incident[this.a[e]]?.delete(this.b[e])
 		this.incident[this.b[e]]?.delete(this.a[e])
-		for (const i of [this.a[e], this.b[e]]) if (--this.degree[i] === 0) this.vx[i] = this.vy[i] = 0
+		for (const i of [this.a[e], this.b[e]])
+			if (--this.degree[i] === 0 && !keepMotion) this.vx[i] = this.vy[i] = 0
 		this.freeLinks.push(e)
+		this.entities++
 		this.topology++
 	}
 
@@ -225,6 +248,9 @@ export class Graph {
 		this.freeNodes = []
 		this.freeLinks = []
 		this.nodeEnd = this.linkEnd = 0
+		this.nodeBirth.length = this.linkBirth.length = 0
+		this.protectedTear = undefined
+		this.entities++
 		this.title = []
 		this.icon = []
 		this.note = []

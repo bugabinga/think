@@ -63,6 +63,10 @@ export function undoable(app: App, nodes: number, links: number, cut = "Cut") {
 	})
 }
 
+export function branchSelection(app: App) {
+	if (app.branch() < 0) toast("No room for another linked idea.")
+}
+
 /** Deletes the selection, saying so. `record` false: the gesture already recorded undo history. */
 export function deleteSelected(app: App, record = true) {
 	if (app.dragging) return // a second finger on the bin button: what is dragged stays

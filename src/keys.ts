@@ -1,6 +1,6 @@
 import { type App, SAFE } from "./app"
 import { clampZoom } from "./core/doc"
-import { deleteSelected } from "./ui/toast"
+import { branchSelection, deleteSelected } from "./ui/toast"
 
 export interface KeyHost {
 	w: number
@@ -17,7 +17,12 @@ export function keyCommand(app: App, ev: KeyboardEvent, host: KeyHost): boolean 
 	const mod = ev.metaKey || ev.ctrlKey
 	const one = app.selNodes.size + app.selLinks.size === 1
 	if (k === "n" && !mod && !ev.altKey) host.place(...freeSpot(app))
-	else if (one && (ev.key === "Enter" || ev.key === "F2")) host.open()
+	else if (!mod && !ev.altKey && app.selNodes.size && !app.selLinks.size && (k === "b" || k === "s")) {
+		if (!ev.repeat) {
+			if (k === "b") branchSelection(app)
+			else app.cycleSpotlight()
+		}
+	} else if (one && (ev.key === "Enter" || ev.key === "F2")) host.open()
 	else if ((mod && k === "f") || (k === "/" && !mod)) host.find()
 	else if (ev.key === "?" && !mod) host.help()
 	else if (mod && k === "z") ev.shiftKey ? app.redo() : app.undo()

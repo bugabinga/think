@@ -3,12 +3,17 @@ import { F, Link, NODE_SIZE } from "../core/graph"
 import { drawIcon } from "../icons"
 import { BORN } from "../timing"
 import { drawClouds } from "./clouds"
+import { type Box, clip, LabelLayout, type Placement, type Position } from "./label-layout"
 import { inkOn, mix, type Palette, rgb } from "./theme"
 
 export const FONT = '500 14px "Space Grotesk Variable", system-ui, sans-serif'
 const reduceMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")
 const graphemes = new Intl.Segmenter()
 const MIN_CACHED_LINKS = 1024
+const VIEW_MARGIN = 160
+const DIM = 0.22
+const LINK_LABEL_MIN_ZOOM = 0.8 // 14px type drops out below 11.2 CSS px
+const LINK_LABEL_ATTEMPTS = 384
 
 type Label = { title: string; max: number; text: string }
 
@@ -23,6 +28,7 @@ export class Renderer {
 	private ink?: {
 		ctx: CanvasRenderingContext2D
 		valid: boolean // invalid pixels can still supply the surface for the next rebuild
+		tiled: boolean // clipped paths must keep the same raster clip, even on a fresh frame
 		x: number
 		y: number
 		scale: number
@@ -32,11 +38,13 @@ export class Renderer {
 		selected: number[] // excluding the cached hover, which is already drawn live
 		hot: number[]
 	}
+	private inkBounds?: { topology: number; layout: number; rect: [number, number, number, number] }
 	private ctx: CanvasRenderingContext2D
 	/** Per colour, from the palette: body gradient (local to a node's centre) and the ink on it. */
 	private bodies: CanvasGradient[] = []
 	private inks: string[] = []
 	private labels: Label[] = []
+	private linkPositions = new Map<number, Position>()
 	/** The world transform of the current frame, restored after each node. */
 	private world: [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0]
 	w = 1
@@ -55,6 +63,7 @@ export class Renderer {
 		this.ctx = canvas.getContext("2d") as CanvasRenderingContext2D
 		this.setPalette(pal)
 		app.listen((change) => {
+			if (change === "geometry") this.inkBounds = undefined
 			const ink = this.ink
 			if (!ink?.valid || change === "overlay") return
 			if (
@@ -105,20 +114,24 @@ export class Renderer {
 	 * Too far out for labels on nodes: a few are named, readable, below them on the canvas. The selected
 	 * first, then the one under the mouse, then the hubs (most links) wherever there is room.
 	 */
-	private farLabels(L: number, R: number, T: number, B: number) {
+	private farLabels(L: number, R: number, T: number, B: number, lit?: ReadonlySet<number>) {
 		const { ctx, app } = this
 		const { g, view } = app
 		const z = view.z
 		const visible = (i: number) => g.x[i] > L && g.x[i] < R && g.y[i] > T && g.y[i] < B
 		const hubs: number[] = []
-		for (let i = 0; i < g.nodeEnd; i++)
-			if (g.alive(i) && g.degree[i] > 2 && g.title[i] && !g.icon[i] && visible(i)) hubs.push(i)
+		if (lit) {
+			for (const i of lit) if (g.title[i] && !g.icon[i] && visible(i)) hubs.push(i)
+		} else {
+			for (let i = 0; i < g.nodeEnd; i++)
+				if (g.alive(i) && g.degree[i] > 2 && g.title[i] && !g.icon[i] && visible(i)) hubs.push(i)
+		}
 		hubs.sort((a, b) => g.degree[b] - g.degree[a])
 		const sel = app.selNodes.size <= 64 ? [...app.selNodes] : []
 		const hover = app.selNodes.has(app.hoverNode) ? -1 : app.hoverNode // drawn once, not twice
 		// the hovered node is named last: always, but never at the cost of a hub's name
 		const order = [...sel, ...hubs.filter((i) => i !== hover && !app.selNodes.has(i)).slice(0, 400), hover]
-		const taken: number[] = [] // screen boxes: x0, y0, x1, y1
+		const taken: Box[] = []
 		ctx.font = FONT
 		ctx.textAlign = "center"
 		ctx.textBaseline = "top"
@@ -131,12 +144,9 @@ export class Renderer {
 			const { text, w } = this.farLabel(g.title[i])
 			const sx = (g.x[i] - view.x) * z + this.w / 2
 			const sy = (g.y[i] + g.radius(i) - view.y) * z + this.h / 2 + 8
-			const box = [sx - w / 2 - 4, sy - 2, sx + w / 2 + 4, sy + 20]
-			let free = true
-			for (let q = 0; q < taken.length && free; q += 4)
-				free = box[0] > taken[q + 2] || box[2] < taken[q] || box[1] > taken[q + 3] || box[3] < taken[q + 1]
-			if (!free && !chosen) continue
-			taken.push(...box)
+			const box = { l: sx - w / 2 - 4, t: sy - 2, r: sx + w / 2 + 4, b: sy + 20 }
+			if (!chosen && taken.some((o) => box.l <= o.r && box.r >= o.l && box.t <= o.b && box.b >= o.t)) continue
+			taken.push(box)
 			if (!chosen) placed++
 			ctx.globalAlpha = chosen ? 1 : 0.7 // a hub's name is a landmark, quieter than a chosen one's
 			ctx.save()
@@ -146,6 +156,7 @@ export class Renderer {
 			ctx.restore()
 		}
 		ctx.globalAlpha = 1
+		return taken
 	}
 
 	private farCache = new Map<string, { text: string; w: number }>()
@@ -202,13 +213,16 @@ export class Renderer {
 		ctx.stroke()
 	}
 
-	private node(i: number, t: number, lifted: boolean, px: number, z: number) {
+	private nodeScale(i: number, t: number, lifted: boolean) {
+		const born = this.app.born.get(i)
+		const s = born === undefined ? 1 : outBack(Math.max(0, Math.min(1, (t - born) / BORN)))
+		return lifted ? s * (this.app.trashHot ? 0.62 : 1.06) : s
+	}
+
+	private node(i: number, t: number, lifted: boolean, px: number, z: number, dim = false) {
 		const { ctx, app, pal } = this
 		const g = app.g
-		let s = 1
-		const born = app.born.get(i)
-		if (born !== undefined) s = outBack(Math.max(0, Math.min(1, (t - born) / BORN)))
-		if (lifted) s *= app.trashHot ? 0.62 : 1.06
+		const s = this.nodeScale(i, t, lifted)
 		if (s <= 0) return
 		const x = g.x[i]
 		const y = g.y[i]
@@ -230,7 +244,7 @@ export class Renderer {
 		// content, unless too small to read
 		const title = g.title[i]
 		const icon = g.icon[i]
-		if (z * s > 0.3) {
+		if (!dim && z * s > 0.3) {
 			if (icon) drawIcon(ctx, icon, 0, 0, 26, this.inks[c])
 			else if (title) {
 				ctx.font = FONT
@@ -365,70 +379,118 @@ export class Renderer {
 	}
 
 	/** Paint ordinary relations; return highlighted relations for live painting above them. */
-	private baseLinks(pan: boolean, flow: number, L: number, R: number, T: number, B: number) {
+	private baseLinks(
+		pan: boolean,
+		flow: number,
+		L: number,
+		R: number,
+		T: number,
+		B: number,
+		lit?: ReadonlySet<number>,
+	) {
 		const { app, canvas, ctx, dpr } = this
 		const g = app.g
 		const pad = Math.ceil(96 * dpr) // backing pixels on each side for short pans
 		const w = canvas.width + 2 * pad,
 			h = canvas.height + 2 * pad
+		// Reuse ordinary ink for a small focus; a large focus paints each relation just once.
 		const cacheable =
 			!app.awake && !app.dragging && g.linkCount >= MIN_CACHED_LINKS && w * h <= 6 * 1024 * 1024
+		const reuse = !lit || lit.size < MIN_CACHED_LINKS
 		const [scale, , , , x, y] = this.world
-		const inside = (e: number, extra: number) => {
+		const inside = (e: number, l: number, r: number, t: number, b: number) => {
 			const a = g.a[e],
-				b = g.b[e]
+				end = g.b[e]
 			return (
-				Math.max(g.x[a], g.x[b]) >= L - extra &&
-				Math.min(g.x[a], g.x[b]) <= R + extra &&
-				Math.max(g.y[a], g.y[b]) >= T - extra &&
-				Math.min(g.y[a], g.y[b]) <= B + extra
+				Math.max(g.x[a], g.x[end]) >= l &&
+				Math.min(g.x[a], g.x[end]) <= r &&
+				Math.max(g.y[a], g.y[end]) >= t &&
+				Math.min(g.y[a], g.y[end]) <= b
 			)
 		}
-		const blit = (surface: HTMLCanvasElement, dx: number, dy: number) => {
+		const visible = (e: number) => inside(e, L, R, T, B)
+		const paint = (byType: number[][], target = ctx) => {
+			for (let ty = 0; ty < 4; ty++)
+				if (byType[ty].length) this.links(byType[ty], ty as Link, null, 1 / app.view.z, flow, target)
+		}
+		const blit = (surface: HTMLCanvasElement, dx: number, dy: number, hot: number[]) => {
 			ctx.setTransform(1, 0, 0, 1, 0, 0)
+			if (lit) ctx.globalAlpha = DIM
 			ctx.drawImage(surface, Math.round(dx) - pad, Math.round(dy) - pad)
 			ctx.setTransform(...this.world)
+			if (lit) {
+				ctx.globalAlpha = 1
+				const byType: number[][] = [[], [], [], []]
+				for (const e of lit) if (visible(e) && !isHot(e)) byType[g.type[e]].push(e)
+				paint(byType)
+			}
+			return hot.filter(visible)
 		}
+		const isHot = (e: number) =>
+			app.selLinks.has(e) ||
+			e === app.hoverLink ||
+			(app.sim.strain[e] > 0.3 && (g.flags[g.a[e]] & F.Pinned) !== (g.flags[g.b[e]] & F.Pinned))
 		if (!cacheable) this.ink = undefined
 		const ink = this.ink
+		const layout = app.sim.layoutVersion
+		let fits = false
+		if (cacheable && reuse) {
+			let bounds = this.inkBounds
+			if (bounds?.topology !== g.topology || bounds.layout !== layout) {
+				bounds = { topology: g.topology, layout, rect: g.bounds() }
+				this.inkBounds = bounds
+			}
+			const [l, t, r, b] = bounds.rect
+			// Reserve room for offsets, stroke widths, and dependency heads outside the node bounds.
+			const bleed = Math.ceil(2 + scale * (3 + 1.2 * Math.max(9, 7 / app.view.z)))
+			fits =
+				l * scale + x >= bleed &&
+				t * scale + y >= bleed &&
+				r * scale + x <= canvas.width - bleed &&
+				b * scale + y <= canvas.height - bleed
+		}
+		// Chromium clips paths before rasterizing. Changing the clip changes AA along long
+		// crossing strokes. In clipped views, a fresh draw must use the same padded clip as the
+		// cached one. Bin the origin, preserving its subpixel phase; each bin fits within the pad.
+		const tiled = cacheable && reuse && !fits
+		const anchor = (p: number) => {
+			const pixel = Math.round(p)
+			const stride = 2 * pad
+			return Math.round(pixel / stride) * stride + (p - pixel)
+		}
+		const ix = tiled ? anchor(x) : x
+		const iy = tiled ? anchor(y) : y
 		const dx = ink ? x - ink.x : 0,
 			dy = ink ? y - ink.y : 0
 		if (
+			cacheable &&
+			reuse &&
 			ink?.valid &&
+			ink.tiled === tiled &&
 			ink.scale === scale &&
-			ink.layout === app.sim.layoutVersion &&
+			ink.layout === layout &&
 			ink.topology === g.topology &&
 			ink.hover === app.hoverLink &&
-			// Never resample a fractional device-pixel translation.
+			// Never resample a fractional device-pixel translation or reuse a different clip tile.
 			Math.abs(dx - Math.round(dx)) < 1e-6 &&
-			Math.abs(dy - Math.round(dy)) < 1e-6
-		) {
-			let covered = Math.abs(dx) <= pad && Math.abs(dy) <= pad
-			if (!covered && dpr === 1) {
-				// Beyond the pad, both rasters must contain all ink; long translations at higher DPR differ.
-				const [l, t, r, b] = g.bounds()
-				const bleed = Math.ceil(2 + scale * (3 + 1.2 * Math.max(9, 7 / app.view.z)))
-				covered =
-					l * scale + Math.min(x, ink.x) >= -pad + bleed &&
-					t * scale + Math.min(y, ink.y) >= -pad + bleed &&
-					r * scale + Math.max(x, ink.x) <= canvas.width + pad - bleed &&
-					b * scale + Math.max(y, ink.y) <= canvas.height + pad - bleed
-			}
-			if (covered) {
-				blit(ink.ctx.canvas, dx, dy)
-				return ink.hot.filter((e) => inside(e, 0))
-			}
-		}
+			Math.abs(dy - Math.round(dy)) < 1e-6 &&
+			(!tiled || (Math.abs(ix - ink.x) < 1e-6 && Math.abs(iy - ink.y) < 1e-6))
+		)
+			return blit(ink.ctx.canvas, dx, dy, ink.hot)
 
-		const build = cacheable && pan
-		const extra = build ? pad / scale : 0
-		const byType: number[][] = [[], [], [], []],
-			hot: number[] = []
+		const build = tiled || (fits && pan)
+		// Use the raster's own bounds so panning within a tile can't change its edge list.
+		const l = build ? (-ix - pad) / scale - VIEW_MARGIN : L
+		const r = build ? (canvas.width - ix + pad) / scale + VIEW_MARGIN : R
+		const t = build ? (-iy - pad) / scale - VIEW_MARGIN : T
+		const b = build ? (canvas.height - iy + pad) / scale + VIEW_MARGIN : B
+		const byType: number[][] = [[], [], [], []]
+		const focus: number[][] | undefined = lit ? [[], [], [], []] : undefined
+		const hot: number[] = []
 		for (let e = 0; e < g.linkEnd; e++) {
-			if (!g.linkAlive[e] || !inside(e, extra)) continue
-			const straining =
-				app.sim.strain[e] > 0.3 && (g.flags[g.a[e]] & F.Pinned) !== (g.flags[g.b[e]] & F.Pinned)
-			if (app.selLinks.has(e) || e === app.hoverLink || straining) hot.push(e)
+			if (!g.linkAlive[e] || !inside(e, l, r, t, b)) continue
+			if (isHot(e)) hot.push(e)
+			else if (!build && focus && lit?.has(e)) focus[g.type[e]].push(e)
 			else byType[g.type[e]].push(e)
 		}
 		const layer =
@@ -438,24 +500,261 @@ export class Renderer {
 		if (layer) {
 			layer.setTransform(1, 0, 0, 1, 0, 0)
 			layer.clearRect(0, 0, w, h)
-			layer.setTransform(scale, 0, 0, scale, x + pad, y + pad)
+			layer.setTransform(scale, 0, 0, scale, ix + pad, iy + pad)
 			this.ink = {
 				ctx: layer,
 				valid: true,
-				x,
-				y,
+				tiled,
+				x: ix,
+				y: iy,
 				scale,
 				topology: g.topology,
-				layout: app.sim.layoutVersion,
+				layout,
 				hover: app.hoverLink,
 				selected: [...app.selLinks].filter((e) => e !== app.hoverLink),
 				hot,
 			}
-		} else this.ink = undefined
-		for (let ty = 0; ty < 4; ty++)
-			if (byType[ty].length) this.links(byType[ty], ty as Link, null, 1 / app.view.z, flow, layer ?? ctx)
-		if (layer) blit(layer.canvas, 0, 0)
-		return extra ? hot.filter((e) => inside(e, 0)) : hot
+			// Store ordinary ink regardless of current focus, so toggling depth can reuse it.
+			paint(byType, layer)
+			return blit(layer.canvas, x - ix, y - iy, hot)
+		}
+		if (reuse) this.ink = undefined
+		if (lit && focus) {
+			// No layer after collecting a cache candidate: split the visible paths in place.
+			if (build)
+				for (const [ty, edges] of byType.entries()) {
+					let len = 0
+					for (const e of edges) {
+						if (lit.has(e)) {
+							if (visible(e)) focus[ty].push(e)
+						} else edges[len++] = e
+					}
+					edges.length = len
+				}
+			ctx.globalAlpha = DIM
+			paint(byType)
+			ctx.globalAlpha = 1
+			paint(focus)
+		} else paint(byType)
+		return build ? hot.filter(visible) : hot
+	}
+
+	private drawLinkLabels(
+		t: number,
+		ox: number,
+		oy: number,
+		hot: number[],
+		lit?: ReadonlySet<number>,
+		farNames?: Box[],
+	) {
+		const { ctx, app, pal, w: W, h: H, dpr } = this
+		const {
+			g,
+			view: { z },
+			selLinks,
+			hoverLink,
+		} = app
+		const ordinary = z >= LINK_LABEL_MIN_ZOOM
+		if (!g.linkLabels.size || (!ordinary && !selLinks.size)) {
+			this.linkPositions.clear()
+			return
+		}
+
+		const sx = (i: number) => ox + g.x[i] * z
+		const sy = (i: number) => oy + g.y[i] * z
+		const radius = (i: number) => {
+			const lifted = !!(g.flags[i] & F.Pinned)
+			if (lifted && !app.selNodes.has(i)) return 0
+			const s = this.nodeScale(i, t, lifted)
+			if (s <= 0) return 0
+			const rim = i === app.candidate ? 12 : app.selNodes.has(i) ? 8 : 0
+			return (g.radius(i) + (pal.dark ? 0 : 2.5)) * z * s + rim
+		}
+		const strokePad = (e: number, weight: number) => {
+			switch (g.type[e]) {
+				case Link.Opposes:
+					return Math.max(2.4 * z, 1.8) + (Math.max(1.2 * z, 0.9) * weight) / 2
+				case Link.Depends:
+					return (Math.max(1.6 * z, 1.1) * weight) / 2
+				default:
+					return (Math.max(2.6 * z, 1.6) * weight) / 2
+			}
+		}
+		const indexInk = (layout: LabelLayout) => {
+			const highlighted = new Set(hot)
+			const ink = (e: number) => {
+				const a = g.a[e],
+					b = g.b[e]
+				const ax = sx(a),
+					ay = sy(a),
+					bx = sx(b),
+					by = sy(b)
+				const weight = highlighted.has(e) ? 1.6 : 1
+				const pad = strokePad(e, weight) + 1
+				if (
+					Math.max(ax, bx) + pad < 0 ||
+					Math.min(ax, bx) - pad > W ||
+					Math.max(ay, by) + pad < 0 ||
+					Math.min(ay, by) - pad > H
+				)
+					return
+				layout.ink(ax, ay, bx, by, pad)
+				if (g.type[e] === Link.Depends) {
+					const dx = bx - ax,
+						dy = by - ay
+					const d = Math.hypot(dx, dy) || 1
+					const rim = (g.radius(b) + 3) * z
+					const h = Math.max(9 * z, 7) * weight
+					layout.ink(
+						bx - (dx / d) * rim,
+						by - (dy / d) * rim,
+						bx - (dx / d) * (rim + h),
+						by - (dy / d) * (rim + h),
+						h / 2 + 1,
+					)
+				}
+			}
+			// Spotlight's faint context lines don't compete with focused text; its nodes still do.
+			if (lit) {
+				for (const e of lit) ink(e)
+				if (g.linkAlive[hoverLink] && !lit.has(hoverLink)) ink(hoverLink)
+			} else for (let e = 0; e < g.linkEnd; e++) if (g.linkAlive[e]) ink(e)
+			const target = app.candidate
+			if (target >= 0)
+				for (const s of app.ghost)
+					layout.ink(sx(s), sy(s), sx(target), sy(target), Math.max(2.2 * z, 1.6) / 2 + 1)
+		}
+		const index = () => {
+			const layout = new LabelLayout(W, H, indexInk)
+			for (let i = 0; i < g.nodeEnd; i++) {
+				if (!g.alive(i)) continue
+				const r = radius(i) + 2
+				if (r <= 2) continue
+				const x = sx(i),
+					y = sy(i)
+				if (x + r >= 0 && x - r <= W && y + r >= 0 && y - r <= H) layout.node(x, y, r)
+			}
+			if (farNames) for (const box of farNames) layout.far(box)
+			return layout
+		}
+
+		let layout: LabelLayout | undefined
+		const old = this.linkPositions
+		const next = new Map<number, Position>()
+		const placed: { p: Placement; selected: boolean; text: string; scale: number }[] = []
+		let attempts = LINK_LABEL_ATTEMPTS
+		let measuring = false
+		const tryLabel = (e: number, selected: boolean) => {
+			if (!g.linkAlive[e] || (!selected && (!ordinary || (lit && !lit.has(e) && e !== hoverLink)))) return
+			const label = g.linkLabels.get(e)
+			if (!label) return
+			const a = g.a[e],
+				b = g.b[e]
+			const ax = sx(a),
+				ay = sy(a),
+				bx = sx(b),
+				by = sy(b)
+			const bleed = selected ? strokePad(e, 1.6) + 1 : 0
+			const visible = clip(ax, ay, bx, by, -bleed, -bleed, W + bleed, H + bleed)
+			if (!visible) return
+			const ar = radius(a),
+				br = radius(b)
+			if (!selected && (visible[0] === visible[1] || (bx - ax) ** 2 + (by - ay) ** 2 <= (ar + br) ** 2))
+				return
+			attempts--
+			const scale = selected ? 1 : Math.min(z, 18 / 14)
+			if (!measuring) {
+				ctx.font = FONT
+				measuring = true
+			}
+			let { text, w } = this.farLabel(label)
+			const inset = selected ? 9 : 4
+			const max = (W - 12 - 2 * inset) / scale
+			if (w > max) {
+				if (!selected || max < 1) return
+				// Only needed on narrow viewports or for unusually wide glyphs. The base name has ≤ 40 graphemes.
+				const parts = Array.from(graphemes.segment(text), (p) => p.segment)
+				do {
+					parts.pop()
+					text = `${parts.join("")}…`
+					w = ctx.measureText(text).width
+				} while (parts.length && w > max)
+				if (w > max) return
+			}
+			const half = (w * scale) / 2 + inset
+			const height = selected ? 13 : 10 * scale
+			if (2 * height + 12 > H) return
+			layout ??= index()
+			const pad = bleed || strokePad(e, e === hoverLink ? 1.6 : 1) + 1
+			const p = layout.place({ ax, ay, bx, by, ar, br, pad }, visible, half, height, selected, old.get(e))
+			if (!p) return
+			layout.reserve(p, selected)
+			next.set(e, { at: p.at, side: p.side, lift: p.lift, shift: p.shift })
+			placed.push({ p, selected, text, scale })
+		}
+
+		// Selection order breaks ties. Existing labels keep their space ahead of new arrivals.
+		for (const e of selLinks) {
+			if (!attempts) break
+			tryLabel(e, true)
+		}
+		if (ordinary && attempts) {
+			if (!selLinks.has(hoverLink)) tryLabel(hoverLink, false)
+			for (const e of old.keys()) {
+				if (!attempts) break
+				if (e !== hoverLink && !selLinks.has(e)) tryLabel(e, false)
+			}
+			const edges = lit && lit.size < g.linkLabels.size ? lit : g.linkLabels.keys()
+			for (const e of edges) {
+				if (!attempts) break
+				if (e !== hoverLink && !selLinks.has(e) && !old.has(e)) tryLabel(e, false)
+			}
+		}
+		this.linkPositions = next
+		if (!placed.length) return
+
+		// Paint in reverse priority above nodes and far names; the primary selected callout is last.
+		const fg = pal.dark ? pal.ink : pal.inkOnLight
+		const bg = pal.dark ? pal.inkOnLight : pal.ink
+		ctx.textAlign = "center"
+		ctx.textBaseline = "middle"
+		const join = ctx.lineJoin
+		ctx.lineJoin = "round"
+		for (let i = placed.length - 1; i >= 0; i--) {
+			const {
+				p: { x, y, ax, ay, box },
+				selected,
+				text,
+				scale,
+			} = placed[i]
+			if (selected) {
+				ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+				ctx.beginPath()
+				ctx.moveTo(ax, ay)
+				ctx.lineTo(x, y)
+				ctx.strokeStyle = bg
+				ctx.lineWidth = 5
+				ctx.stroke()
+				ctx.strokeStyle = pal.accent
+				ctx.lineWidth = 2
+				ctx.stroke()
+				ctx.beginPath()
+				ctx.roundRect(box.l + 1, box.t + 1, box.r - box.l - 2, box.b - box.t - 2, 8)
+				ctx.fillStyle = bg
+				ctx.fill()
+				ctx.stroke()
+			}
+			ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * x, dpr * y)
+			if (!selected) {
+				ctx.lineWidth = 3
+				ctx.strokeStyle = bg
+				ctx.strokeText(text, 0, 0)
+			}
+			ctx.fillStyle = fg
+			ctx.fillText(text, 0, 0)
+		}
+		ctx.lineJoin = join
+		ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 	}
 
 	draw(t = now()) {
@@ -487,48 +786,39 @@ export class Renderer {
 		for (let x = x0; x < W; x += sp) for (let y = y0; y < H; y += sp) ctx.rect(x - 1, y - 1, 2, 2)
 		ctx.fill()
 
+		const lit = app.selLinks.size ? undefined : app.spotlight.membership(app.selNodes)
 		const topo = app.sim.sync()
-		if (topo.groups.length && app.cfg.cloud > 0) drawClouds(ctx, app, pal, topo.groups, W, H, dpr, ox, oy)
+		if (topo.groups.length && app.cfg.cloud > 0) {
+			// A cloud can span both sides of the focus boundary. Keep it as a quiet backdrop.
+			drawClouds(ctx, app, pal, topo.groups, W, H, dpr, ox, oy, lit ? DIM : 1)
+		}
 
 		const pan = this.world[0] === dpr * z && (this.world[4] !== dpr * ox || this.world[5] !== dpr * oy)
 		this.world = [dpr * z, 0, 0, dpr * z, dpr * ox, dpr * oy]
 		ctx.setTransform(...this.world)
 		const px = 1 / z
-		const margin = 160
+		const margin = VIEW_MARGIN
 		const L = -ox / z - margin
 		const T = -oy / z - margin
 		const R = (W - ox) / z + margin
 		const B = (H - oy) / z + margin
 
-		const hot = this.baseLinks(pan, flow, L, R, T, B)
+		const litLinks = lit && lit.links.size < g.linkCount ? lit.links : undefined
+		const hot = this.baseLinks(pan, flow, L, R, T, B, litLinks)
 		for (const e of hot) {
 			let color = pal.accent
 			if (!app.selLinks.has(e) && e !== app.hoverLink) {
 				color = pal.error
-				ctx.globalAlpha = 0.4 + 0.6 * Math.min(1, (app.sim.strain[e] - 0.3) / 0.7)
+				const alpha = 0.4 + 0.6 * Math.min(1, (app.sim.strain[e] - 0.3) / 0.7)
+				ctx.globalAlpha = litLinks && !litLinks.has(e) && !app.dragging ? alpha * DIM : alpha
 			} else if (!app.selLinks.has(e)) color = app.sim.topo.cyclic[e] ? pal.error : pal.focus // a hovered cycle stays red
 			this.links([e], g.type[e] as Link, color, px, flow)
 			ctx.globalAlpha = 1
 			if (g.type[e] === Link.Depends && (app.selLinks.has(e) || e === app.hoverLink)) animating = true
 		}
 
-		if (z > 0.3 && g.linkLabels.size) {
-			ctx.font = FONT
-			ctx.textAlign = "center"
-			ctx.textBaseline = "middle"
-			ctx.lineWidth = 3
-			ctx.strokeStyle = pal.dark ? pal.inkOnLight : pal.ink
-			ctx.fillStyle = pal.dark ? pal.ink : pal.inkOnLight
-			for (const [e, label] of g.linkLabels) {
-				const x = (g.x[g.a[e]] + g.x[g.b[e]]) / 2
-				const y = (g.y[g.a[e]] + g.y[g.b[e]]) / 2
-				if (x < L || x > R || y < T || y > B) continue
-				const { text } = this.farLabel(label)
-				ctx.strokeText(text, x, y - 10)
-				ctx.fillText(text, x, y - 10)
-			}
-		}
-
+		// Cache blits don't set the round cap used by live overlays.
+		ctx.lineCap = "round"
 		// ghost preview of the links a drop would make
 		if (app.candidate >= 0) {
 			animating = true
@@ -547,15 +837,23 @@ export class Renderer {
 		let [sx0, sy0, sx1, sy1] = [Infinity, Infinity, -Infinity, -Infinity] // what is seen, in the world
 		// far out, a node is a few pixels of flat colour: one path per colour draws all the plain ones
 		const far = z <= 0.3 ? pal.colors.map(() => new Path2D()) : null
+		const farDim = far && lit ? pal.colors.map(() => new Path2D()) : null
+		let alpha = 1
 		for (let i = 0; i < g.nodeEnd; i++) {
 			if (!g.alive(i) || g.flags[i] & F.Pinned) continue
 			const r = g.radius(i)
 			if (g.x[i] + r < L || g.x[i] - r > R || g.y[i] < T || g.y[i] > B) continue
-			if (far && !app.selNodes.has(i) && i !== app.candidate && !app.born.has(i)) {
-				const path = far[g.color[i] < far.length ? g.color[i] : 0]
+			const dim = !!lit && i !== app.hoverNode && i !== app.candidate && !lit.nodes.has(i)
+			const paths = dim ? farDim : far
+			if (paths && !app.selNodes.has(i) && i !== app.candidate && !app.born.has(i)) {
+				const path = paths[g.color[i] < paths.length ? g.color[i] : 0]
 				path.moveTo(g.x[i] + r, g.y[i])
 				path.arc(g.x[i], g.y[i], r, 0, Math.PI * 2)
-			} else this.node(i, t, false, px, z)
+			} else {
+				const next = dim ? DIM : 1
+				if (next !== alpha) ctx.globalAlpha = alpha = next
+				this.node(i, t, false, px, z, dim)
+			}
 			if (g.x[i] + r > L + margin && g.x[i] - r < R - margin && g.y[i] > T + margin && g.y[i] < B - margin) {
 				seen++
 				sx0 = Math.min(sx0, g.x[i] - r)
@@ -564,6 +862,15 @@ export class Renderer {
 				sy1 = Math.max(sy1, g.y[i])
 			}
 		}
+		if (farDim) {
+			ctx.setTransform(...this.world)
+			ctx.globalAlpha = DIM
+			farDim.forEach((path, c) => {
+				ctx.fillStyle = pal.colors[c]
+				ctx.fill(path)
+			})
+		}
+		if (alpha !== 1 || farDim) ctx.globalAlpha = 1
 		if (far) {
 			ctx.setTransform(...this.world)
 			far.forEach((path, c) => {
@@ -575,7 +882,7 @@ export class Renderer {
 		const speck = !!far && seen > 0 && (sx1 - sx0) * z < W / 3 && (sy1 - sy0) * z < H / 3
 		this.lost = (seen < g.nodeCount || speck) && !app.dragging
 		for (const i of app.selNodes) if (g.flags[i] & F.Pinned) this.node(i, t, true, px, z)
-		if (z <= 0.3) this.farLabels(L, R, T, B)
+		const farNames = far ? this.farLabels(L, R, T, B, lit?.nodes) : undefined
 		if (app.born.size) animating = true
 
 		// effects
@@ -623,7 +930,6 @@ export class Renderer {
 		const trail = app.trail
 		while (trail.length && t - trail[0].t > 220) trail.shift()
 		if (trail.length) animating = true
-		ctx.lineCap = "round"
 		const [r, gg, b] = rgb(pal.accent)
 		for (let k = 1; k < trail.length; k++) {
 			const a = 1 - (t - trail[k].t) / 220
@@ -634,6 +940,7 @@ export class Renderer {
 			ctx.lineTo(trail[k].x, trail[k].y)
 			ctx.stroke()
 		}
+		this.drawLinkLabels(t, ox, oy, hot, litLinks, farNames)
 		this.animating = animating
 	}
 }

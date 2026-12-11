@@ -1,6 +1,7 @@
 service "think" {
   image "registry.bugabinga.net/think/web"
   port 8080
+  env THINK_ORIGIN="https://think.apps.bugabinga.net"
   readiness http="/healthz"
   volume "data" "/data"
   expose {

@@ -1,5 +1,6 @@
 import { assert, describe, expect, it } from "vitest"
 import { type Doc, LIMITS, load, type NodeRec, parseDoc, toDoc } from "../src/core/doc"
+import { gap, toNode } from "../src/core/geometry"
 import { F, Graph, Link } from "../src/core/graph"
 import { History } from "../src/core/history"
 import { topology } from "../src/core/topology"
@@ -19,6 +20,47 @@ describe("graph", () => {
 		expect(g.degree[a]).toBe(0)
 		expect(g.addNode(5, 5)).toBe(b)
 		expect(g.nodeCount).toBe(2)
+	})
+	it("adds capped growth from every incident relation to the current content radius", () => {
+		const g = new Graph()
+		const hub = g.addNode(0, 0)
+		g.title[hub] = "Ten chars!"
+		expect(g.radius(hub)).toBe(52)
+		const first = g.addLink(hub, g.addNode(0, 0), Link.Group)
+		expect(g.radius(hub)).toBe(52)
+		g.addLink(g.addNode(0, 0), hub, Link.Depends)
+		expect(g.radius(hub)).toBe(56)
+		g.addLink(hub, g.addNode(0, 0), Link.Loose)
+		expect(g.radius(hub)).toBeCloseTo(58.33985)
+		const last = g.addLink(g.addNode(0, 0), hub, Link.Opposes)
+		expect(g.radius(hub)).toBe(60)
+		g.flip(first)
+		g.setType(last, Link.Depends)
+		expect(g.radius(hub)).toBe(60)
+		for (let i = 4; i < 16; i++) g.addLink(hub, g.addNode(0, 0))
+		expect(g.radius(hub)).toBe(68)
+		g.addLink(hub, g.addNode(0, 0))
+		g.title[hub] = "A title longer than the content radius cap"
+		expect(g.radius(hub)).toBe(92)
+		g.icon[hub] = "emoji:🧠"
+		expect(g.radius(hub)).toBe(42)
+		g.removeNodes([hub])
+		expect(g.addNode(0, 0)).toBe(hub)
+		expect(g.radius(hub)).toBe(26)
+	})
+	it("updates bounds and outline distances immediately as connectivity changes", () => {
+		const g = new Graph()
+		const a = g.addNode(10, 20)
+		const b = g.addNode(100, 20)
+		g.addLink(a, b)
+		const e = g.addLink(a, g.addNode(0, 100), Link.Opposes)
+		expect(g.bounds([a])).toEqual([-20, -10, 40, 50])
+		expect(toNode(g, a, 38, 20)).toBe(-2)
+		expect(gap(g, a, b)).toBe(34)
+		g.removeLink(e)
+		expect(g.bounds([a])).toEqual([-16, -6, 36, 46])
+		expect(toNode(g, a, 38, 20)).toBe(2)
+		expect(gap(g, a, b)).toBe(38)
 	})
 	it("grows past its initial capacity", () => {
 		const g = new Graph()

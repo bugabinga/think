@@ -121,6 +121,40 @@ svg {
 	left: 10px;
 }
 
+/* Pack the seven actions on a 320px touch screen without shrinking any hit target. */
+@media (max-width: 390px) {
+	body:has(#room-launch:not([hidden])):is(
+		:has(#find-btn:not([hidden])):has(#fit:not([hidden])),
+		:has(.bl > button + button)
+	) {
+		.corner {
+			gap: 0;
+		}
+		.tl {
+			left: 4px;
+		}
+		.tr {
+			right: 4px;
+		}
+		.bl {
+			left: 92px;
+		}
+	}
+}
+@media (max-width: 359px) {
+	body:has(#room-launch:not([hidden])):has(#find-btn:not([hidden])):has(#fit:not([hidden])):has(
+		.bl > button + button
+	) {
+		/* Development only: Physics tuning is the eighth button. */
+		--corner-extra: 44px;
+		.bl > button + button {
+			position: absolute;
+			top: 44px;
+			left: 0;
+		}
+	}
+}
+
 .hint {
 	position: fixed;
 	inset: 0;
@@ -136,6 +170,10 @@ svg {
 	transition:
 		opacity 0.4s,
 		visibility 0s 0.4s;
+}
+.hint span {
+	text-align: center;
+	line-height: 1.6;
 }
 .hint.show {
 	opacity: 1;
@@ -302,9 +340,6 @@ svg {
 	.panel:has(.swatch) .count {
 		display: none; /* colours need the room; link tools keep their label */
 	}
-	body:has(.panel.show) .bl {
-		visibility: hidden; /* the toolbar needs the width; help is back once nothing is selected */
-	}
 	.row {
 		flex-wrap: nowrap;
 		gap: 0;
@@ -316,6 +351,19 @@ svg {
 		min-width: 34px;
 		padding: 0 5px;
 	}
+}
+.panel:has(.spotlight) {
+	flex-wrap: wrap;
+}
+.spotlight.on {
+	position: relative;
+}
+.spotlight.on::after {
+	content: attr(data-depth);
+	position: absolute;
+	right: 1px;
+	bottom: 1px;
+	font: 600 10px / 1 var(--font);
 }
 .tool.danger:hover {
 	background: var(--danger);
@@ -372,6 +420,17 @@ svg {
 	padding: 12px 16px 14px;
 	border-radius: 16px;
 }
+@media (max-width: 640px) {
+	.bl {
+		top: max(10px, env(safe-area-inset-top));
+		bottom: auto;
+		left: 104px; /* after undo and redo, clear of the selection bar */
+	}
+	.card {
+		top: calc(max(10px, env(safe-area-inset-top)) + 48px + var(--corner-extra, 0px));
+		bottom: auto;
+	}
+}
 .card header {
 	display: flex;
 	justify-content: space-between;
@@ -414,6 +473,12 @@ svg {
 .card dt {
 	color: var(--mute);
 	white-space: nowrap;
+}
+.card dt svg {
+	width: 16px;
+	height: 16px;
+	margin-right: 4px;
+	vertical-align: middle;
 }
 .card dd {
 	margin: 0;
@@ -676,7 +741,7 @@ svg {
 }
 @media (max-width: 640px) {
 	.messages {
-		top: calc(max(14px, env(safe-area-inset-top)) + 52px);
+		top: calc(max(14px, env(safe-area-inset-top)) + 52px + var(--corner-extra, 0px));
 	}
 	.banner span {
 		display: block;
@@ -733,6 +798,148 @@ svg {
 		min-height: 44px; /* reaching into the toast's padding, so the toast stays its size */
 		margin: -8px -8px -8px 6px;
 		padding: 0 12px;
+	}
+}
+
+/* Live collaboration shares the message stack, clear of the corners and help card. */
+body {
+	--room-top: calc(max(14px, env(safe-area-inset-top)) + 48px);
+	--room-clear: calc(var(--room-top) + var(--room-stack-height, 44px) + 8px);
+}
+body .messages:has(.room-controls:not([hidden])) {
+	top: var(--room-top);
+}
+body:has(.room-controls:not([hidden])) .card {
+	max-height: calc(100dvh - var(--room-clear) - var(--safe-b) - 48px);
+}
+@media (max-width: 640px) {
+	body {
+		--room-top: calc(max(14px, env(safe-area-inset-top)) + 52px + var(--corner-extra, 0px));
+	}
+	body:has(.room-controls:not([hidden]), .banner:not([hidden])) .card {
+		top: var(--room-clear);
+		max-height: calc(100dvh - var(--room-clear) - var(--safe-b));
+	}
+}
+.room-controls {
+	display: flex;
+	gap: 2px;
+	max-width: 100%;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	pointer-events: auto;
+	font-size: 13px;
+}
+.messages .room-controls > button {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 5px;
+	min-width: 44px;
+	height: 44px;
+	padding: 0 8px;
+	border-radius: 10px;
+	color: var(--mute);
+}
+.room-controls > button:hover,
+.room-controls > button:focus-visible {
+	background: var(--field);
+	color: var(--ink);
+}
+.room-controls > button[aria-disabled="true"],
+#room-launch[aria-disabled="true"] {
+	opacity: 0.6;
+	cursor: wait;
+}
+.messages .room-controls svg {
+	flex: none;
+	width: 20px;
+	height: 20px;
+}
+.room-pending {
+	max-width: 6ch;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.room-announcement {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	clip-path: inset(50%);
+	overflow: hidden;
+}
+.room-dialog {
+	width: min(390px, calc(100% - 24px));
+	max-height: calc(100dvh - 24px);
+	padding: 18px;
+	border: 0;
+	border-radius: 16px;
+	color: var(--ink);
+	text-align: left;
+	overflow-wrap: anywhere;
+}
+.room-dialog::backdrop {
+	background: rgb(0 0 0 / 0.33);
+}
+.room-dialog h2 {
+	margin: 0;
+	font-size: 17px;
+}
+.room-dialog p {
+	margin: 8px 0 16px;
+	font-size: 14px;
+}
+.room-dialog form {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 8px;
+}
+.room-dialog.glass button {
+	min-height: 44px;
+	padding: 0 12px;
+	border-radius: 8px;
+	background: var(--field);
+}
+.room-dialog.glass .room-primary {
+	background: var(--line);
+	font-weight: 600;
+}
+@media (prefers-reduced-motion: no-preference) {
+	.room-check {
+		stroke-dasharray: 1;
+		animation: room-check 240ms ease-out;
+	}
+	.room-arc {
+		transform-origin: center;
+		animation: room-spin 900ms linear infinite;
+	}
+	.room-send {
+		animation: room-send 750ms ease-in-out infinite alternate;
+	}
+}
+@keyframes room-send {
+	from {
+		opacity: 0.6;
+		transform: translateY(1px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(-1px);
+	}
+}
+@keyframes room-check {
+	from {
+		stroke-dashoffset: 1;
+	}
+	to {
+		stroke-dashoffset: 0;
+	}
+}
+@keyframes room-spin {
+	to {
+		transform: rotate(1turn);
 	}
 }
 

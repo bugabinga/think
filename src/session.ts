@@ -307,6 +307,7 @@ async function copy(url: Promise<string>) {
 	try {
 		link = await url
 	} catch (e) {
+		if (e instanceof Error && e.name === "AbortError") return
 		return toast(e instanceof Error && e.name === "ShareError" ? e.message : "Could not make the link.")
 	}
 	try {

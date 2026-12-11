@@ -32,7 +32,7 @@ func serverWith(t *testing.T, max, quota int64, limit int, header string) *httpt
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(newHandler(web, s, newLimiter(limit, time.Minute, header)))
+	ts := httptest.NewServer(newHandler(web, s, newLimiter(limit, time.Minute, header), nil))
 	t.Cleanup(ts.Close)
 	return ts
 }
@@ -116,7 +116,7 @@ func TestShareReadFailureIsNotMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	newHandler(fstest.MapFS{}, s, newLimiter(1, time.Minute, "")).ServeHTTP(w, httptest.NewRequest("GET", "/api/shares/"+id, nil))
+	newHandler(fstest.MapFS{}, s, newLimiter(1, time.Minute, ""), nil).ServeHTTP(w, httptest.NewRequest("GET", "/api/shares/"+id, nil))
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("unreadable snapshot: got %d, want 500", w.Code)
 	}

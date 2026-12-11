@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { App } from "../src/app"
 import { type Doc, LIMITS, parseDoc, toDoc } from "../src/core/doc"
-import { Link } from "../src/core/graph"
+import { F, Link } from "../src/core/graph"
 import { generate } from "./gen"
 
 const app = () => new App()
@@ -308,6 +308,157 @@ describe("app", () => {
 		const n = a.addNode(0, 0)
 		a.setTitle(n, `${"x".repeat(199)}😀`)
 		expect(a.g.title[n]).toBe("x".repeat(199))
+	})
+})
+
+describe("branch", () => {
+	it("grows one idea from every selected idea, inheriting only from the last selected", () => {
+		const a = app()
+		const red = a.addNode(-150, 0)
+		const blue = a.addNode(0, 0)
+		a.setColor(5)
+		a.select([red])
+		a.setColor(2)
+		const plain = a.addNode(-100, 100)
+		const unrelated = a.addNode(200, 200)
+		a.select([red, plain, blue])
+		const before = a.doc()
+		const depth = a.history.depth
+		const n = a.branch()
+		expect(a.doc().links).toEqual([
+			[red, n, Link.Group],
+			[plain, n, Link.Group],
+			[blue, n, Link.Group],
+		])
+		expect([a.g.color[red], a.g.color[plain], a.g.color[blue], a.g.color[n]]).toEqual([2, 0, 5, 5])
+		expect(a.g.flags[n] & (F.Linked | F.UserColor)).toBe(F.Linked)
+		expect(a.g.degree[unrelated]).toBe(0)
+		expect([...a.selNodes]).toEqual([n])
+		expect(a.history.depth).toBe(depth + 1)
+		const after = a.doc()
+		a.select([unrelated])
+		a.undo()
+		expect(a.doc()).toEqual(before)
+		expect([...a.selNodes]).toEqual([red, plain, blue])
+		a.redo()
+		expect(a.doc()).toEqual(after)
+		expect([...a.selNodes]).toEqual([n])
+		a.undo()
+		expect([...a.selNodes]).toEqual([red, plain, blue])
+	})
+
+	it("branches repeatedly into a chain, finding nearby clearance even at the world edge", () => {
+		const a = app()
+		const root = a.addNode(LIMITS.coord, 0)
+		a.setTitle(root, "A wide node at the edge")
+		const blocker = a.addNode(LIMITS.coord - 130, 0)
+		a.setTitle(blocker, "A wide node blocking the left")
+		a.select([root])
+		let parent = root
+		for (let k = 0; k < 8; k++) {
+			const n = a.branch()
+			expect(n).toBeGreaterThanOrEqual(0)
+			expect([...a.g.neighbours(n)]).toEqual([parent])
+			expect(Math.hypot(a.g.x[n] - a.g.x[parent], a.g.y[n] - a.g.y[parent])).toBeLessThan(200)
+			for (let i = 0; i < n; i++)
+				expect(Math.hypot(a.g.x[n] - a.g.x[i], a.g.y[n] - a.g.y[i])).toBeGreaterThan(
+					a.g.radius(i) + a.g.radius(n),
+				)
+			parent = n
+		}
+		expect(parseDoc(a.doc())).not.toBeNull()
+		expect(a.g.linkCount).toBe(8)
+	})
+
+	it("keeps title coalescing on a rejected branch and gives a successful branch its own undo step", () => {
+		const a = app()
+		const n = a.addNode(0, 0)
+		a.setTitle(n, "Id")
+		a.dragging = true
+		expect(a.branch()).toBe(-1)
+		a.dragging = false
+		a.setTitle(n, "Idea")
+		expect(a.branch()).toBeGreaterThanOrEqual(0)
+		a.undo()
+		expect(a.g.title[n]).toBe("Idea")
+		expect([...a.selNodes]).toEqual([n])
+		a.undo()
+		expect(a.g.title[n]).toBe("")
+	})
+
+	it("does not leak restored selection across canvases with matching ids", () => {
+		const a = app()
+		const n = a.addNode(0, 0)
+		const child = a.branch()
+		a.open(a.doc())
+		a.select([n, child])
+		a.undo() // undo open, not branch
+		expect([...a.selNodes]).toEqual([])
+		a.undo()
+		expect([...a.selNodes]).toEqual([n])
+		a.redo()
+		expect([...a.selNodes]).toEqual([child])
+		a.redo() // redo open, not branch
+		expect([...a.selNodes]).toEqual([])
+	})
+
+	it("rejects empty, link, mixed or stale selections without editing or notifying", () => {
+		const a = app()
+		const n = a.addNode(0, 0)
+		const m = a.addNode(150, 0)
+		a.link([n], m)
+		const e = a.g.linkBetween(n, m)
+		a.setTitle(m, "Can redo")
+		a.undo()
+		let notifications = 0
+		a.listen(() => notifications++)
+		for (const [nodes, links] of [
+			[[], []],
+			[[], [e]],
+			[[n], [e]],
+			[[n, 123], []],
+		]) {
+			a.select(nodes, links)
+			a.awake = a.dirty = a.unsaved = false
+			const before = a.doc()
+			const depth = a.history.depth
+			notifications = 0
+			expect(a.branch()).toBe(-1)
+			expect(a.doc()).toEqual(before)
+			expect([...a.selNodes]).toEqual(nodes)
+			expect([...a.selLinks]).toEqual(links)
+			expect([a.awake, a.dirty, a.unsaved, notifications]).toEqual([false, false, false, 0])
+			expect([a.history.depth, a.history.canRedo]).toEqual([depth, true])
+		}
+	})
+
+	it("branches from a near-capacity selection, then rejects a branch at node capacity", () => {
+		const a = app()
+		const nodes = Array.from({ length: LIMITS.nodes - 1 }, (_, i) => a.g.addNode(i, 0))
+		a.select(nodes)
+		const n = a.branch()
+		expect(n).toBeGreaterThanOrEqual(0)
+		expect([...a.g.neighbours(n)]).toEqual(nodes)
+		expect(a.branch()).toBe(-1)
+		expect([a.g.nodeCount, a.g.linkCount, a.history.depth]).toEqual([LIMITS.nodes, nodes.length, 1])
+		expect([...a.selNodes]).toEqual([n])
+	})
+
+	it("rejects the whole multi-source branch if the remaining links cannot fit, but accepts an exact fit", () => {
+		const a = app()
+		const count = 512
+		for (let i = 0; i < count; i++) a.g.addNode(i * 100, 0)
+		for (let k = 1; a.g.linkCount < LIMITS.links - 1; k++)
+			for (let i = 0; i + k < count && a.g.linkCount < LIMITS.links - 1; i++) a.g.addLink(i, i + k)
+		a.select([0, 1])
+		expect(a.branch()).toBe(-1)
+		expect([a.g.nodeCount, a.g.linkCount, a.history.depth]).toEqual([count, LIMITS.links - 1, 0])
+		expect([...a.selNodes]).toEqual([0, 1])
+		a.select([0])
+		const n = a.branch()
+		expect(n).toBeGreaterThanOrEqual(0)
+		expect([a.g.nodeCount, a.g.linkCount, a.history.depth]).toEqual([count + 1, LIMITS.links, 1])
+		expect([...a.g.neighbours(n)]).toEqual([0])
 	})
 })
 

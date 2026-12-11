@@ -23,13 +23,16 @@ architectures, relations and concepts to others.
 - Swipe across a link: cut it.
 - Drag ideas to a bin that appears: delete them.
 - Select one or several (shift-click, long press); a group moves and connects as one.
+- Branch from selected ideas to grow a linked idea in one undoable step.
+- Spotlight a selection’s neighbours to explain a thought without changing the canvas.
 - Endless undo and redo, by keyboard and by quiet on-screen buttons.
 
 ## Layout
 
 - Linked ideas attract; unlinked ones stay where I put them.
 - Nothing clumps; lines and ideas keep clear of each other. The picture untangles on its own.
-- Any relation may have a plain-text label, edited in the panel and shown beside the link.
+- Any relation may have a plain-text label, edited in the panel and placed beside the link without moving ideas.
+- When labels compete for space, the selected link stays readable at any zoom.
 - Each kind of relation moves things in its own way and looks its own way:
   - **group**: close, shown as a soft shared cloud
   - **depends**: directed
@@ -39,6 +42,7 @@ architectures, relations and concepts to others.
 ## Ideas
 
 - A circle with a faint 3D shine. Abstract: nothing that draws the eye away from its content.
+- More direct connections make a circle larger, with diminishing returns and a cap; its text and icon do not grow with it.
 - Shows a title or an icon, nothing more. Icons come from emoji and common icon sets, and more can be added later.
 - Notes in Markdown, read and written in the panel.
 - Colour. A new link passes looks on once, but never overrides what I set myself.
@@ -49,7 +53,12 @@ Spacey, modern, neon, a little cyberpunk. Dark and light, following the system.
 
 ## Sharing
 
-A link holds a snapshot of the canvas as it was when shared. Opening one never replaces my own canvas.
+A snapshot link holds the canvas as it was when shared.
+Opening one never replaces my own canvas.
+
+An explicitly started live room shares ideas, relations and metadata, not placement or physics.
+Anyone with the invite can edit; the last accepted edit to a field wins.
+A quiet sync indicator distinguishes acknowledged edits from work still waiting on this device.
 
 ## Project
 

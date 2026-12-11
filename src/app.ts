@@ -1,8 +1,9 @@
 import { type Config, config } from "./core/config"
 import { clampZoom, type Doc, LIMITS, load, toDoc, type View } from "./core/doc"
-import { F, Graph, Link } from "./core/graph"
+import { F, Graph, Link, NODE_SIZE } from "./core/graph"
 import { History } from "./core/history"
 import { Simulation } from "./core/physics"
+import { Spotlight } from "./core/spotlight"
 
 export type Fx =
 	| { k: "tear"; ax: number; ay: number; bx: number; by: number; t0: number; d: number }
@@ -25,9 +26,12 @@ const clip = (s: string, max: number) =>
  */
 export class App {
 	readonly g = new Graph()
+	readonly spotlight = new Spotlight(this.g)
 	readonly sim: Simulation
 	readonly #steps = new History<Snapshot>()
 	readonly history = this.#steps.status()
+	/** Collaboration records entity continuity through undo and only shares deliberately torn links. */
+	roomEditing = false
 	#linkRevision = -1
 	#links?: Doc["links"]
 	readonly cfg: Config
@@ -64,7 +68,7 @@ export class App {
 	/** Only the view moved since the last save: kept with the next one. */
 	viewMoved = false
 
-	private listeners = new Set<(change: InkChange) => void>()
+	private listeners = new Set<(change: InkChange, content: boolean) => void>()
 	private editKey = ""
 	/** Which canvas is shown (see Snapshot). */
 	private canvas = 0
@@ -73,6 +77,10 @@ export class App {
 		this.cfg = config(cfg)
 		this.sim = new Simulation(this.g, this.cfg)
 		this.sim.onTear = (e) => {
+			if (this.roomEditing && !this.dragging) {
+				this.g.protectTear(e)
+				return
+			}
 			this.tearFx(e)
 			this.selLinks.delete(e)
 			if (e === this.hoverLink) this.hoverLink = -1 // its slot goes to the next link made
@@ -94,7 +102,7 @@ export class App {
 	}
 
 	/** Listeners run after every change: of content, selection or view. Returns a way to stop listening. */
-	listen(f: (change: InkChange) => void) {
+	listen(f: (change: InkChange, content: boolean) => void) {
 		this.listeners.add(f)
 		return () => this.listeners.delete(f)
 	}
@@ -102,8 +110,9 @@ export class App {
 	/** Notifies listeners; `content` false for a change that needs no saving (selection, theme, a load). */
 	emit(content = true, change: InkChange = "geometry") {
 		this.dirty = true
+		if (this.spotlight.depth && (!this.selNodes.size || this.selLinks.size)) this.spotlight.clear()
 		if (content) this.unsaved = true
-		for (const f of this.listeners) f(change)
+		for (const f of this.listeners) f(change, content)
 	}
 
 	/** The view moved: a frame, and the view goes with the next save. The user's own move ends following. */
@@ -144,7 +153,7 @@ export class App {
 	/** Cancels the gesture that recorded the last undo step: everything goes back, nothing to redo. */
 	revert() {
 		const d = this.#steps.drop()
-		if (d) this.restore(d)
+		if (d) this.restore(d, d.branchFrom)
 	}
 
 	/** Ends a coalescing edit: the next change is its own undo step. */
@@ -168,6 +177,7 @@ export class App {
 	 * so selected links are dropped. The caller emits.
 	 */
 	replace(doc: Doc, keep = false) {
+		if (!keep) this.spotlight.clear()
 		this.#links = undefined
 		load(this.g, doc)
 		this.sim.freeze() // a loaded layout stays as it was: only what changes later moves
@@ -198,7 +208,22 @@ export class App {
 		const doc = toDoc(this.g, this.view, this.#linkRevision === this.g.topology ? this.#links : undefined)
 		this.#linkRevision = this.g.topology
 		this.#links = doc.links
-		return { ...doc, canvas: this.canvas, warm: this.awake ? this.sim.warmIds() : [] }
+		const snapshot: Snapshot = { ...doc, canvas: this.canvas, warm: this.awake ? this.sim.warmIds() : [] }
+		if (this.roomEditing) {
+			const { g } = this
+			snapshot.births = {
+				nodes: doc.nodes.map(([i]) => g.nodeBirth[i]),
+				links: doc.links.map(([a, b]) => g.linkBirth[g.linkBetween(a, b)]),
+			}
+		}
+		return snapshot
+	}
+
+	/** Discard undo snapshots and cached document rows after a room projection edits the graph in place. */
+	roomChanged() {
+		this.#links = undefined
+		this.#steps.clear()
+		this.seal()
 	}
 
 	/**
@@ -206,12 +231,20 @@ export class App {
 	 * undone can be deleted again, or moved, at once; on another canvas, whose ids name other nodes, nothing
 	 * is "back", and its view comes back too.
 	 */
-	private restore(d: Snapshot) {
+	private restore(d: Snapshot, branchFrom?: number[]) {
 		this.editKey = ""
 		const other = d.canvas !== this.canvas
 		this.canvas = d.canvas
-		const back = other ? [] : d.nodes.map((r) => r[0]).filter((i) => !this.g.alive(i))
+		const back = other ? [] : (branchFrom ?? d.nodes.map((r) => r[0]).filter((i) => !this.g.alive(i)))
 		this.replace(d, !other)
+		if (this.roomEditing && d.births) {
+			for (let k = 0; k < d.nodes.length; k++) this.g.nodeBirth[d.nodes[k][0]] = d.births.nodes[k]
+			for (let k = 0; k < d.links.length; k++) {
+				const [a, b] = d.links[k]
+				const e = this.g.linkBetween(a, b)
+				if (e >= 0) this.g.linkBirth[e] = d.births.links[k]
+			}
+		}
 		if (back.length) {
 			this.selNodes.clear()
 			for (const i of back) this.selNodes.add(i)
@@ -225,14 +258,21 @@ export class App {
 
 	undo() {
 		if (this.dragging) return
-		const d = this.#steps.undo(this.#snapshot())
-		if (d) this.restore(d)
+		const current = this.#snapshot()
+		const d = this.#steps.undo(current)
+		if (!d) return
+		// Carry the branch step's original selection through redo without storing selection for other edits.
+		if (d.branchFrom && d.canvas === current.canvas) current.branchFrom = d.branchFrom
+		this.restore(d, d.branchFrom)
 	}
 
 	redo() {
 		if (this.dragging) return
-		const d = this.#steps.redo(this.#snapshot())
-		if (d) this.restore(d)
+		const current = this.#snapshot()
+		const d = this.#steps.redo(current)
+		if (!d) return
+		if (d.branchFrom && d.canvas === current.canvas) current.branchFrom = d.branchFrom
+		this.restore(d)
 	}
 
 	/**
@@ -263,6 +303,47 @@ export class App {
 		this.born.set(i, now())
 		this.wake([i]) // a linked node it was placed on makes room
 		this.select([i])
+		this.emit()
+		return i
+	}
+
+	cycleSpotlight() {
+		if (!this.selNodes.size || this.selLinks.size || this.dragging) return
+		this.spotlight.cycle()
+		this.emit(false, "overlay")
+	}
+
+	/** Grows a new idea from all selected ideas, using the last selected idea for placement and colour. */
+	branch(): number {
+		const { g, selNodes } = this
+		if (
+			this.dragging ||
+			!selNodes.size ||
+			this.selLinks.size ||
+			g.nodeCount >= LIMITS.nodes ||
+			g.linkCount + selNodes.size > LIMITS.links
+		)
+			return -1
+		const sources = [...selNodes]
+		for (const s of sources) if (!g.alive(s)) return -1
+		const anchor = sources[sources.length - 1]
+		const spot = branchSpot(g, anchor)
+		if (!spot) return -1
+		this.seal()
+		const before = this.#snapshot()
+		before.branchFrom = sources
+		this.#steps.push(before)
+		const i = g.addNode(...spot)
+		g.inherit(i, anchor)
+		for (const s of sources) {
+			g.flags[s] |= F.Linked // Branch only inherits towards the new idea, never back into its sources.
+			g.addLink(s, i, Link.Group)
+		}
+		this.born.set(i, now())
+		this.follow = [i]
+		this.wake([i], false) // Every source is now one hop away; no spatial scan per source.
+		selNodes.clear()
+		selNodes.add(i)
 		this.emit()
 		return i
 	}
@@ -437,4 +518,46 @@ let canvases = 0
 interface Snapshot extends Doc {
 	canvas: number
 	warm: number[]
+	births?: { nodes: number[]; links: number[] }
+	branchFrom?: number[]
+}
+
+/** Nearest clear point on either axis through the anchor, preferring right on ties. */
+function branchSpot(g: Graph, anchor: number): [number, number] | undefined {
+	const limit = LIMITS.coord
+	const x = Math.max(-limit, Math.min(limit, g.x[anchor]))
+	const y = Math.max(-limit, Math.min(limit, g.y[anchor]))
+	let best: [number, number] | undefined
+	let distance = Infinity
+	for (const horizontal of [true, false]) {
+		const [along, across, origin, fixed] = horizontal ? [g.x, g.y, x, y] : [g.y, g.x, y, x]
+		// Project padded node circles onto this line, then merge the blocked run around the anchor.
+		// Even a packed canvas takes two sorts, not a scan of all nodes for each candidate.
+		const blocked: [number, number][] = []
+		for (let i = 0; i < g.nodeEnd; i++) {
+			if (!g.alive(i)) continue
+			const r = g.radius(i) + NODE_SIZE / 2 + 32
+			const offset = across[i] - fixed
+			if (Math.abs(offset) >= r) continue
+			const half = Math.sqrt(r * r - offset * offset)
+			blocked.push([along[i] - half, along[i] + half])
+		}
+		let lo = -Infinity
+		let hi = -Infinity
+		for (const [a, b] of blocked.sort((p, q) => p[0] - q[0])) {
+			if (a > hi) {
+				if (hi >= origin || a > origin) break
+				lo = a
+			}
+			hi = Math.max(hi, b)
+		}
+		if (hi < origin) lo = hi = origin
+		for (const p of [hi, lo]) {
+			const d = Math.abs(p - origin)
+			if (Math.abs(p) > limit || d >= distance) continue
+			distance = d
+			best = horizontal ? [p, fixed] : [fixed, p]
+		}
+	}
+	return best
 }

@@ -18,6 +18,9 @@ export const FIT = line(
 	'<path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/><circle cx="12" cy="12" r="2.5"/>',
 )
 export const TRASH = line('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>')
+export const BRANCH = line('<circle cx="6" cy="12" r="3"/><path d="M9 12h6m2-4v8m-4-4h8"/>')
+export const SPOTLIGHT = line('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>')
+export const LABEL = line('<path d="M3 4h8l10 10-7 7L3 10z"/><circle cx="7.5" cy="7.5" r="1"/>')
 export const NOTES = line('<path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h6M9 17h3"/>', ' class="sq"')
 export const CLOSE = line('<path d="M6 6l12 12M18 6 6 18"/>', ' class="sq"')
 export const SMILE = line(

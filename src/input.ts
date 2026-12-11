@@ -32,6 +32,10 @@ type Mode = "press" | "drag" | "blade" | "pan" | "pinch" | "dead" | null
  * Two fingers: pinch and pan. Space-drag or middle/right drag: pan.
  */
 export class Input {
+	get interacting() {
+		return this.mode !== null
+	}
+
 	private pointers = new Map<number, { x: number; y: number }>()
 	private mode: Mode = null
 	private press: Press | null = null
@@ -280,21 +284,23 @@ export class Input {
 	/** Opens finding. */
 	onFind = () => {}
 	onHelp = () => {}
-	/** Opens a node for editing: a double tap or click on it. */
+	/** Opens the selected node or relation for editing. */
 	onOpen = () => {}
-	private lastTap = { node: -1, t: 0 }
+	private lastTap?: { kind: Press["kind"]; target: number; t: number }
 
 	private tap(pr: Press) {
 		const app = this.app
-		if (pr.long || pr.shift || pr.kind !== "node") this.lastTap.node = -1
+		if (pr.long || pr.shift || !pr.kind) this.lastTap = undefined
 		if (pr.long) return
-		if (pr.kind === "node" && !pr.shift) {
-			const again = this.lastTap.node === pr.target && now() - this.lastTap.t < DOUBLE_TAP
-			this.lastTap = { node: again ? -1 : pr.target, t: now() }
-			app.select([pr.target])
+		if (pr.kind && !pr.shift) {
+			const last = this.lastTap
+			const again = last && last.kind === pr.kind && last.target === pr.target && now() - last.t < DOUBLE_TAP
+			this.lastTap = again ? undefined : { kind: pr.kind, target: pr.target, t: now() }
+			if (pr.kind === "link") app.select([], [pr.target])
+			else app.select([pr.target])
 			if (again) this.onOpen()
 		} else if (pr.kind === "node") app.toggleNode(pr.target)
-		else if (pr.kind === "link") pr.shift ? app.toggleLink(pr.target) : app.select([], [pr.target])
+		else if (pr.kind === "link") app.toggleLink(pr.target)
 		else if (app.selNodes.size || app.selLinks.size) app.select([])
 		else {
 			const w = this.r.toWorld(pr.sx, pr.sy)
@@ -309,7 +315,7 @@ export class Input {
 	}
 
 	private startDrag() {
-		this.lastTap.node = -1
+		this.lastTap = undefined
 		const app = this.app
 		const pr = this.press as Press
 		if (!app.selNodes.has(pr.target)) {
@@ -562,6 +568,11 @@ export class Input {
 				if (!this.mode) this.r.canvas.style.cursor = "grab"
 			}
 		} else if (ev.key === "Escape") {
+			if (!this.mode && app.spotlight.depth) {
+				app.spotlight.clear()
+				app.emit(false, "overlay")
+				return
+			}
 			if (this.mode) this.cancel()
 			app.select([])
 		} else if (this.mode && this.mode !== "pan") {

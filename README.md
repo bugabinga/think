@@ -22,8 +22,14 @@ An idea needs no name.
 Set a title, an icon or Markdown notes in the editing panel.
 An icon takes the place of the title on the canvas; removing it reveals the title again.
 Choose colours and link types in the selection toolbar.
+Direct connections make an idea larger: each doubling adds 4 world pixels to its radius, up to 16 extra at 16 connections.
+Labels move around nearby ideas without moving the ideas themselves; select a labelled link to read it at any zoom.
 Select a single link and press Enter or choose **Edit link label** to name the relation; clear the field to remove its label.
 Group links form a cloud; Depends links have direction, Loose links pull weakly over distance, and Opposes links push apart.
+
+Select ideas and choose **Branch** (B) to grow one connected idea; press B again to continue the chain.
+**Spotlight** (S) shows one hop, two hops, then the whole canvas; Escape leaves Spotlight without clearing the selection.
+Spotlight changes only the view, not the saved or shared canvas.
 
 Press **N** to place an idea, use the arrows to select another, Shift+arrows to extend the selection, and **L** to link to the last selected idea.
 **Ctrl/Cmd+F** or **/** finds ideas by title or note; **?** shows the gestures.
@@ -35,11 +41,30 @@ If think cannot establish what is already stored, it disables writes rather than
 Idle tabs follow saves from other tabs; concurrent edits do not merge.
 Undo and redo have no fixed step limit for the active canvas; reloading or following another tab’s replacement clears that history.
 
-**Share** puts small snapshots in the URL fragment; larger ones upload to your think server.
+**Share** puts small snapshots in the URL fragment; larger ones ask before uploading a copy to your think server.
 Anyone with the link can open its snapshot.
 Server-backed snapshots can expire when storage fills, so a link is not a permanent backup.
 Opening a link previews the snapshot without replacing your own canvas.
 **Keep as mine** replaces your canvas after the snapshot is saved locally; if the write fails, the preview and link stay available to retry.
+
+## Live rooms
+
+Choose the cloud-plus button beside Share and confirm **Start live room** to upload a separate, editable copy of the ideas, links and notes.
+**Copy invite** gives anyone with the URL permission to read and edit; treat it as a private edit key, not a read-only snapshot.
+**Leave room** returns to your own canvas without replacing it.
+
+Titles, colours, icons, notes, relation kinds, direction and labels sync; positions, motion, zoom, selection and Spotlight stay on each device.
+Drag to rearrange your own view; connect or cut to change the shared graph.
+The last edit the server accepts for a field wins, even if it was typed offline.
+Remote edits clear local undo history rather than letting Undo replace a collaborator’s work.
+
+The cloud shows the connection state; tap it for details.
+Pending edits stay in this browser until acknowledged and retry when connectivity returns.
+If browser storage fills or is unavailable, the indicator shows an error instead of promising those edits are safe.
+Keep the tab open if it reports an edit could not be saved.
+Rooms require HTTPS (or localhost), browser storage and Web Locks.
+There is no account, public room directory, per-user permission or invite revocation.
+Leaving does not delete the room from the server.
 
 ## Develop
 
@@ -81,13 +106,15 @@ Set `CONTAINER=podman` for Podman or `IMAGE_TAG` for a different image name.
 The distroless image runs as non-root with an embedded health check.
 Put it behind a TLS proxy for public access.
 
-| Environment       | Default                       | Meaning                                                      |
-| ----------------- | ----------------------------- | ------------------------------------------------------------ |
-| `THINK_ADDR`      | `:8080`                       | Listen address.                                              |
-| `THINK_DATA`      | `data` (`/data` in the image) | Snapshot directory.                                          |
-| `THINK_MAX_SHARE` | `2097152`                     | Maximum compressed snapshot size in bytes.                   |
-| `THINK_MAX_STORE` | `1073741824`                  | Snapshot quota in bytes; oldest snapshots are evicted first. |
-| `THINK_CLIENT_IP` | unset                         | Client address header supplied by a trusted proxy.           |
+| Environment       | Default                       | Meaning                                                                                             |
+| ----------------- | ----------------------------- | --------------------------------------------------------------------------------------------------- |
+| `THINK_ADDR`      | `:8080`                       | Listen address.                                                                                     |
+| `THINK_DATA`      | `data` (`/data` in the image) | Snapshot directory.                                                                                 |
+| `THINK_ORIGIN`    | unset                         | Public origin for room writes when TLS terminates at a reverse proxy, e.g. `https://think.example`. |
+| `THINK_MAX_ROOMS` | `268435456`                   | Separate room storage quota in bytes; full storage refuses writes rather than evicting rooms.       |
+| `THINK_MAX_SHARE` | `2097152`                     | Maximum compressed snapshot size in bytes.                                                          |
+| `THINK_MAX_STORE` | `1073741824`                  | Snapshot quota in bytes; oldest snapshots are evicted first.                                        |
+| `THINK_CLIENT_IP` | unset                         | Client address header supplied by a trusted proxy.                                                  |
 
 Only configure `THINK_CLIENT_IP` when the server is reachable exclusively through a proxy that supplies the client address.
 Without it, the 30-shares-per-minute limit applies to the connecting address.

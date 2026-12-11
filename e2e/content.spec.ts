@@ -8,6 +8,35 @@ test.beforeEach(async ({ page }) => {
 })
 test.afterEach(() => expect(errors).toEqual([]))
 
+test("branch grows a chain; Spotlight follows it without editing the canvas", async ({ page }) => {
+	await page.keyboard.press("n")
+	await page.getByRole("button", { name: "Branch", exact: true }).click()
+	await page.keyboard.press("b")
+	const chain = await state(page)
+	expect(chain.links).toEqual([
+		[0, 1, 0],
+		[1, 2, 0],
+	])
+	expect(chain.sel).toEqual([2])
+	await page.keyboard.press("Control+z")
+	expect((await state(page)).sel).toEqual([1])
+	await page.keyboard.press("Control+Shift+z")
+	await settle(page)
+	const stored = () => page.evaluate(() => [window.think.app.doc(), window.think.app.history.depth])
+	const before = await stored()
+	const spotlight = page.getByRole("button", { name: "Spotlight", exact: true })
+	await spotlight.click()
+	await expect(spotlight).toHaveAttribute("data-depth", "1")
+	await page.keyboard.press("s")
+	await expect(spotlight).toHaveAttribute("data-depth", "2")
+	await page.keyboard.press("Escape")
+	await expect(spotlight).toHaveAttribute("aria-pressed", "false")
+	expect((await state(page)).sel).toEqual([2])
+	expect(await stored()).toEqual(before)
+	await page.keyboard.press("Escape")
+	expect((await state(page)).sel).toEqual([])
+})
+
 test("link types and direction are set in the toolbar, with one undo step each", async ({ page }) => {
 	const [a, b] = await place(page, [
 		[600, 400],
@@ -61,6 +90,10 @@ test("a link label can be edited in the panel, reloaded and cleared", async ({ p
 	await page.mouse.click(center.x + 160, center.y)
 	await page.keyboard.press("F2")
 	await expect(field).toHaveValue("publishes to")
+	await field.press("Escape")
+	await tick(page, 500)
+	await page.mouse.dblclick(center.x + 160, center.y)
+	await expect(field).toBeFocused()
 	await field.fill("")
 	await field.press("Escape")
 	expect(await page.evaluate(() => window.think.app.doc().links)).toEqual([[0, 1, 2]])
@@ -226,6 +259,15 @@ test("large canvases are shared through the server", async ({ page, context }) =
 		])
 		window.think.app.replace({ v: 1, nodes, links: [] } as never)
 	})
+	let uploads = 0
+	page.on("request", (r) => {
+		if (r.method() === "POST" && r.url().endsWith("/api/shares")) uploads++
+	})
+	page.once("dialog", (dialog) => dialog.dismiss())
+	await page.locator("#share").click()
+	await tick(page, FRAME)
+	expect(uploads).toBe(0)
+	page.once("dialog", (dialog) => dialog.accept())
 	await page.locator("#share").click()
 	await expect(page.locator("#toast")).toContainText("Link copied")
 	const url = await page.evaluate(() => navigator.clipboard.readText())

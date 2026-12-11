@@ -53,6 +53,12 @@ export async function shareLink(doc: Doc): Promise<string> {
 	const bytes = deflateSync(raw, { level: 9 })
 	const base = location.href.split("#")[0]
 	if (bytes.length <= MAX_INLINE_BYTES) return base + INLINE + toBase64Url(bytes)
+	if (
+		!window.confirm(
+			"This snapshot is too large to fit in a link. Upload a copy to this server? Anyone with the link can open it.",
+		)
+	)
+		throw new DOMException("Sharing cancelled", "AbortError")
 	const res = await fetch("/api/shares", {
 		method: "POST",
 		body: bytes as BodyInit,

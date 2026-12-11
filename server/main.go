@@ -3,7 +3,9 @@
 // Configuration, by environment:
 //
 //	THINK_ADDR       listen address (default :8080)
-//	THINK_DATA       directory for shared snapshots (default ./data)
+//	THINK_DATA       directory for shared snapshots and private room storage (default ./data)
+//	THINK_MAX_ROOMS  private room disk quota in bytes, including write staging (default 256 MiB)
+//	THINK_ORIGIN     public origin, e.g. https://think.example, if TLS terminates at a proxy
 //	THINK_MAX_SHARE  largest accepted snapshot in bytes (default 2 MiB)
 //	THINK_MAX_STORE  total bytes of snapshots kept; the oldest go first when full (default 1 GiB)
 //	THINK_CLIENT_IP  header a trusted reverse proxy puts the client address in, e.g. X-Forwarded-For;
@@ -56,13 +58,17 @@ func main() {
 	if err != nil {
 		fatal("cannot open data directory", "dir", data, "err", err)
 	}
+	rooms, err := openRooms(filepath.Join(data, ".rooms"), size("THINK_MAX_ROOMS", 256<<20), os.Getenv("THINK_ORIGIN"), os.Getenv("THINK_CLIENT_IP"))
+	if err != nil {
+		fatal("cannot open private room storage", "err", err)
+	}
 	web, err := fs.Sub(dist, "dist")
 	if err != nil {
 		fatal("embedded files", "err", err)
 	}
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           newHandler(web, s, newLimiter(30, time.Minute, os.Getenv("THINK_CLIENT_IP"))),
+		Handler:           newHandler(web, s, newLimiter(30, time.Minute, os.Getenv("THINK_CLIENT_IP")), rooms),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -128,7 +134,7 @@ func fatal(msg string, args ...any) {
 const csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
 	"font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
 
-func newHandler(web fs.FS, s *store, lim *limiter) http.Handler {
+func newHandler(web fs.FS, s *store, lim *limiter, rooms *roomStore) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
 	mux.HandleFunc("POST /api/shares", func(w http.ResponseWriter, r *http.Request) {
@@ -170,7 +176,13 @@ func newHandler(web fs.FS, s *store, lim *limiter) http.Handler {
 		w.Write(b)
 	})
 	mux.Handle("GET /", newStatic(web))
-	return headers(mux)
+	return headers(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rooms != nil && (r.URL.Path == "/api/rooms" || strings.HasPrefix(r.URL.Path, "/api/rooms/")) {
+			rooms.ServeHTTP(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
 }
 
 func headers(next http.Handler) http.Handler {
@@ -309,12 +321,13 @@ func (s *store) get(id string) ([]byte, error) {
 /* ---------- rate limit: fixed window per client ---------- */
 
 type limiter struct {
-	mu     sync.Mutex
-	n      int
-	window time.Duration
-	header string // set when a trusted proxy reports the client address
-	start  time.Time
-	counts map[string]int
+	mu      sync.Mutex
+	n       int
+	maxKeys int // zero preserves the share limiter's existing behavior
+	window  time.Duration
+	header  string // set when a trusted proxy reports the client address
+	start   time.Time
+	counts  map[string]int
 }
 
 func newLimiter(n int, window time.Duration, header string) *limiter {
@@ -329,8 +342,19 @@ func (l *limiter) allow(r *http.Request) bool {
 		l.start = now
 		clear(l.counts)
 	}
+	if l.maxKeys != 0 {
+		if len(key) > 64 {
+			key = ""
+		}
+		if _, ok := l.counts[key]; !ok && len(l.counts) >= l.maxKeys {
+			return false
+		}
+	}
+	if l.counts[key] >= l.n {
+		return false
+	}
 	l.counts[key]++
-	return l.counts[key] <= l.n
+	return true
 }
 
 // client is the requester's address: the last hop the trusted proxy appended, else the connection's.

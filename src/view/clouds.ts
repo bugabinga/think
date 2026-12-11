@@ -21,6 +21,7 @@ export function drawClouds(
 	dpr: number,
 	ox: number,
 	oy: number,
+	opacity = 1,
 ) {
 	const { g, view } = app
 	const sizes = [4, 8, 16].map((f) => [Math.ceil(W / f) + 4, Math.ceil(H / f) + 4])
@@ -56,7 +57,7 @@ export function drawClouds(
 	}
 	ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 	ctx.imageSmoothingEnabled = true
-	ctx.globalAlpha = app.cfg.cloud * 0.6
+	ctx.globalAlpha = app.cfg.cloud * 0.6 * opacity
 	for (const [tint, list] of byTint) {
 		c0.setTransform(1, 0, 0, 1, 0, 0)
 		c0.clearRect(0, 0, sizes[0][0], sizes[0][1])

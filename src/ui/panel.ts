@@ -2,8 +2,8 @@ import type { App } from "../app"
 import { LINK_NAMES, Link } from "../core/graph"
 import { COLOR_NAMES, type Palette } from "../view/theme"
 import { h, iconButton } from "./dom"
-import { FLIP, LINK_GLYPHS, NOTES, TRASH } from "./icons"
-import { deleteSelected } from "./toast"
+import { BRANCH, FLIP, LABEL, LINK_GLYPHS, NOTES, SPOTLIGHT, TRASH } from "./icons"
+import { branchSelection, deleteSelected } from "./toast"
 
 const plural = (n: number, word: string) => (n ? `${n} ${word}${n > 1 ? "s" : ""}` : "")
 
@@ -42,7 +42,8 @@ export function renderPanel(el: HTMLElement, app: App, pal: Palette, openSheet: 
 			: [plural(N.size, "node"), plural(E.size, "link"), E.size ? (t >= 0 ? LINK_NAMES[t] : "mixed") : ""]
 					.filter(Boolean)
 					.join(" · ")
-	const key = [label, c, t, depends, pal.colors.join()].join("|")
+	const depth = app.spotlight.depth
+	const key = [label, c, t, depends, depth, pal.colors.join()].join("|")
 	if (shown.get(el) === key) return
 	shown.set(el, key)
 
@@ -86,9 +87,28 @@ export function renderPanel(el: HTMLElement, app: App, pal: Palette, openSheet: 
 		parts.push(h("span", { class: "row" }, ...types))
 		if (depends) parts.push(iconButton(FLIP, "Flip direction", () => app.flip()))
 	}
+	if (N.size && !E.size) {
+		parts.push(
+			iconButton(BRANCH, "Branch", () => branchSelection(app), {
+				class: "tool sq",
+				title: "Grow a linked idea (B)",
+			}),
+		)
+		parts.push(
+			iconButton(SPOTLIGHT, "Spotlight", () => app.cycleSpotlight(), {
+				class: `tool sq spotlight${depth ? " on" : ""}`,
+				title: ["Spotlight neighbours (S)", "Show two hops (S)", "Leave Spotlight (S)"][depth],
+				"aria-pressed": String(depth > 0),
+				"aria-description": ["Off", "One hop", "Two hops"][depth],
+				"data-depth": depth || undefined,
+			}),
+		)
+	}
 	if (N.size + E.size === 1) {
 		const action = E.size ? "Edit link label" : "Notes"
-		parts.push(iconButton(NOTES, action, openSheet, { class: "tool sq", title: `${action} (Enter)` }))
+		parts.push(
+			iconButton(E.size ? LABEL : NOTES, action, openSheet, { class: "tool sq", title: `${action} (Enter)` }),
+		)
 	}
 	parts.push(
 		iconButton(TRASH, "Delete", () => deleteSelected(app), {

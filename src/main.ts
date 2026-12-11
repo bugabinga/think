@@ -11,8 +11,9 @@ import { FONT_PATIENCE } from "./timing"
 import { Cards } from "./ui/cards"
 import { $, h, iconButton, svg } from "./ui/dom"
 import { Finder } from "./ui/find"
-import { FIND, FIT, HELP, REDO, SHARE, TRASH, TUNE, UNDO } from "./ui/icons"
+import { BRANCH, FIND, FIT, HELP, REDO, SHARE, SPOTLIGHT, TRASH, TUNE, UNDO } from "./ui/icons"
 import { renderPanel } from "./ui/panel"
+import { roomControls } from "./ui/room"
 import { Sheet } from "./ui/sheet"
 import { loadTuning, tunePanel } from "./ui/tune"
 import { FONT, Renderer } from "./view/render"
@@ -40,6 +41,12 @@ for (const [id, glyph] of [
 	["trash", TRASH],
 ] as const)
 	$(id).append(svg(glyph))
+
+for (const [id, glyph] of [
+	["help-branch", BRANCH],
+	["help-spotlight", SPOTLIGHT],
+] as const)
+	$(id).prepend(svg(glyph))
 
 /* finding: the matches are selected, and shown */
 const finder = new Finder(app, (nodes) => app.showAll(renderer.w, renderer.h, nodes))
@@ -198,7 +205,26 @@ function frame(t: number) {
 	}
 }
 
-const session = startSession(app)
+const inRoom = new URLSearchParams(location.search).has("live")
+function privateSession() {
+	const session = startSession(app)
+	roomControls({
+		inRoom: false,
+		start: async () => (await import("./live-session")).hostRoom(app, session.save),
+		leave: () => {},
+		invite: async () => {},
+	})
+	return session
+}
+const session = inRoom
+	? await import("./live-session").then(({ liveSession }) =>
+			liveSession(
+				app,
+				location.hash.startsWith("#r=") ? location.hash.slice(3) : "",
+				() => input.interacting,
+			),
+		)
+	: privateSession()
 requestAnimationFrame(frame)
 // titles are measured in the font they are drawn in: loaded first (a stylesheet loads a face only once
 // a page draws with it), and not waited for if stuck

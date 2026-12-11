@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { config } from "../src/core/config"
 import { load } from "../src/core/doc"
 import { F, Graph, Link } from "../src/core/graph"
 import { Simulation, STEP } from "../src/core/physics"
@@ -104,6 +105,43 @@ describe("dragging", () => {
 				expect(g.linkCount).toBe(yank > 1 && t !== Link.Opposes ? 2 : 3)
 			}
 		})
+	it("a tear shrinks the shared node before its next spring in the same step", () => {
+		const g = new Graph()
+		const hub = g.addNode(0, 0)
+		const pulled = g.addNode(0, 100)
+		const survivor = g.addNode(85, 0)
+		const torn = g.addLink(hub, pulled)
+		g.addLink(hub, survivor)
+		g.flags[hub] |= F.Pinned
+		g.flags[pulled] |= F.Held
+		g.flags[survivor] |= F.Held
+		const s = new Simulation(
+			g,
+			config({
+				rest: 0,
+				spring: 120,
+				groupK: 1,
+				damping: 0,
+				repel: 0,
+				freeLink: 0,
+				linkLink: 0,
+				cohesion: 0,
+			}),
+		)
+		s.step(STEP) // measure the initial stretch before yanking
+		expect(g.radius(hub)).toBe(30)
+		s.yank = 2
+		g.y[pulled] = 400
+		s.step(STEP)
+		s.step(STEP)
+		expect(g.linkAlive[torn]).toBe(1)
+		g.flags[survivor] &= ~F.Held
+		s.step(STEP)
+		expect(g.linkAlive[torn]).toBe(0)
+		expect(g.radius(hub)).toBe(26)
+		// Rest length is now 26 + 26 + 18 = 70. At 85 px there is no contact force.
+		expect(g.vx[survivor]).toBeCloseTo(-15)
+	})
 	it("pushing toward linked nodes at speed tears nothing", () => {
 		const { g, s } = star()
 		drag(g, s, 1, 60, 0, 0.05, 3)

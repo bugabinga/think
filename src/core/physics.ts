@@ -63,6 +63,8 @@ const LINK_GAP = 22
  */
 const MARGIN = 18
 const NEAR_K = 70
+// Expanded outlines need more resistance against tight group springs before they overlap.
+const GROWN_NEAR_K = 160
 const OVERLAP_K = 400
 const NUDGE_K = 40
 /** Cooling: after COOL_DELAY s without interaction, damping rises by up to COOL_DAMPING over COOL_TIME s. */
@@ -373,15 +375,13 @@ export class Simulation {
 			const dx = x[b] - x[a]
 			const dy = y[b] - y[a]
 			const d = Math.hypot(dx, dy) || 0.01
-			const ra = g.radius(a)
-			const rb = g.radius(b)
-			// never shorter than the two nodes side by side, nor than the ring a hub's links need for its
-			// neighbours to sit around it without overlapping (big for many long titles, as it must be: a
-			// smaller ring was measured to leave them overlapping); between two hubs, room for both rings, so
-			// their clusters stay apart. A short link holds nodes on top of each other
+			const ra = this.rad[a]
+			const rb = this.rad[b]
+			// Leave the contact margin between the actual outlines, with no second padding allowance.
+			// Wide neighbours still need their own ring spacing; between hubs, leave room for both rings.
 			const rest = Math.max(
 				(c.rest + ra + rb) * lenF,
-				ra + rb + 20,
+				ra + rb + MARGIN,
 				ring(degree[a], rb) + ring(degree[b], ra),
 			)
 			const s = (d - rest) / rest
@@ -415,6 +415,9 @@ export class Simulation {
 					this.hold[e] = 0
 					this.onTear(e)
 					g.removeLink(e)
+					// Later springs and contacts in this step need the new outlines.
+					this.rad[a] = g.radius(a)
+					this.rad[b] = g.radius(b)
 				}
 			} else this.hold[e] = pa !== pb ? Math.max(0, this.hold[e] - dt * 2) : 0
 		}
@@ -487,7 +490,8 @@ export class Simulation {
 						const touch = ri + rad[j] + MARGIN
 						if (d < ri + rad[j] && cold[j] > cold[i]) cold[j] = cold[i] // a frozen node bumped into thaws
 						if (d < touch) {
-							f += NEAR_K * (touch - d) + (d < ri + rad[j] ? OVERLAP_K * (ri + rad[j] - d) : 0)
+							const nearK = degree[i] > 1 || degree[j] > 1 ? GROWN_NEAR_K : NEAR_K
+							f += nearK * (touch - d) + (d < ri + rad[j] ? OVERLAP_K * (ri + rad[j] - d) : 0)
 							// crowded on one exact axis, every force acts along it: a sideways nudge breaks the
 							// symmetry, and stops as soon as the pair leaves the axis
 							if (Math.abs(dx) < 0.01 * d || Math.abs(dy) < 0.01 * d) {
