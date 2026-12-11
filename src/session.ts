@@ -1,8 +1,12 @@
 import type { App } from "./app"
 import type { Doc } from "./core/doc"
-import { loadLocal, saveLocal } from "./store"
+import { loadLocal, type Stored, saveLocal } from "./store"
+
 import { $, h, phone } from "./ui/dom"
 import { toast } from "./ui/toast"
+
+/** How long (ms) the saved canvas may take to load before the store counts as stuck. */
+const PATIENCE = 3000
 
 const EMPTY: Doc = { v: 1, nodes: [], links: [] }
 /** Whether the URL carries a shared canvas: inline (#c=) or stored by the server (#s=). */
@@ -178,9 +182,16 @@ export function startSession(app: App) {
 		save,
 		async start() {
 			const run = ++latest
-			const stored = await loadLocal()
-			writable = stored.problem !== "locked" // whatever opens meanwhile: this is what the store allows
-			if (stored.problem === "locked")
+			// a store that does not answer, as can happen, is not waited for; nor written to, over what it holds
+			const stuck = new Promise<Stored>((done) => setTimeout(done, PATIENCE, { doc: null, problem: "stuck" }))
+			const stored = await Promise.race([loadLocal(), stuck])
+			// whatever opens meanwhile: this is what the store allows
+			writable = stored.problem !== "locked" && stored.problem !== "stuck"
+			if (stored.problem === "stuck")
+				toast("Your saved canvas is not answering. Reload to try again; changes here are not saved.", [
+					["OK", () => {}],
+				])
+			else if (stored.problem === "locked")
 				toast("Your saved canvas could not be read. It is left untouched; changes here are not saved.", [
 					["OK", () => {}],
 				])

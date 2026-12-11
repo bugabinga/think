@@ -471,3 +471,56 @@ test("names with figures are drawn whole in the pill sized for them", async ({ p
 	})
 	expect(drawn).toEqual(names)
 })
+
+test("a store that stalls never costs the saved canvas", async ({ page, context }) => {
+	await context.grantPermissions(["clipboard-read", "clipboard-write"])
+	await place(page, [
+		[400, 300],
+		[700, 300],
+	])
+	await page.locator("#share").click()
+	await expect(page.locator("#toast")).toContainText("Link copied")
+	const url = await page.evaluate(() => navigator.clipboard.readText())
+	await place(page, [[1000, 600]])
+	await page.waitForTimeout(600) // debounced save: 3 nodes kept
+	await page.goto(url)
+	await expect(page.locator("#banner")).toBeVisible()
+	// from here on, the store does not answer
+	await page.evaluate(() => {
+		IDBObjectStore.prototype.get = () => ({}) as IDBRequest
+	})
+	await page.getByRole("button", { name: "Back to mine" }).click()
+	await page.waitForTimeout(3500)
+	await page.mouse.click(600, 650) // whatever happens here
+	await page.waitForTimeout(600)
+	await page.goto("/")
+	await page.reload()
+	await expect.poll(async () => (await state(page)).nodes.length).toBe(3)
+})
+
+test("a store that does not answer at the start is not waited for, nor written to", async ({ page }) => {
+	await place(page, [[400, 300]])
+	await page.waitForTimeout(600)
+	await page.addInitScript(() => {
+		IDBObjectStore.prototype.get = () => ({}) as IDBRequest
+	})
+	await page.reload()
+	await page.waitForFunction(() => window.think?.app.ready, undefined, { timeout: 6000 })
+	await expect(page.locator("#toast")).toContainText("not answering")
+	await place(page, [
+		[600, 400],
+		[800, 400],
+	])
+	await page.waitForTimeout(600)
+	const kept = await page.evaluate(
+		() =>
+			new Promise((done) => {
+				const r = indexedDB.open("keyval-store")
+				r.onsuccess = () => {
+					const q = r.result.transaction("keyval").objectStore("keyval").getAll()
+					q.onsuccess = () => done(q.result)
+				}
+			}),
+	)
+	expect((kept as { nodes: unknown[] }[]).map((d) => d.nodes.length)).toEqual([1]) // as it was
+})

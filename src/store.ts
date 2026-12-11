@@ -5,11 +5,7 @@ const KEY = "think-doc"
 /** Where a stored canvas this version cannot read is moved, so a save never destroys it. */
 const UNREADABLE = "think-doc-unreadable"
 
-/** IndexedDB silent this long (ms) is stuck, as it can be: nothing is saved over what it may hold. */
-const PATIENCE = 3000
-const STUCK = new Error("IndexedDB is not answering")
-
-export type Stored = { doc: Doc | null; problem?: "unreadable" | "locked" }
+export type Stored = { doc: Doc | null; problem?: "unreadable" | "locked" | "stuck" }
 
 /**
  * The canvas kept in this browser's IndexedDB; doc is null when there is none. Something stored that
@@ -18,9 +14,8 @@ export type Stored = { doc: Doc | null; problem?: "unreadable" | "locked" }
 export async function loadLocal(): Promise<Stored> {
 	let raw: unknown
 	try {
-		raw = await Promise.race([get(KEY), new Promise((_, stuck) => setTimeout(stuck, PATIENCE, STUCK))])
-	} catch (e) {
-		if (e === STUCK) return { doc: null, problem: "locked" }
+		raw = await get(KEY)
+	} catch {
 		return { doc: null } // no IndexedDB (private mode): the canvas works, it just isn't kept
 	}
 	if (raw === undefined) return { doc: null }
