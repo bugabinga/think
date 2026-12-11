@@ -61,4 +61,16 @@ describe("icon search", () => {
 		expect(key("Home", true)).toBe(false)
 		expect(key("ArrowRight", false)).toBe(true)
 	})
+	it("+ and - zoom about the middle, 0 back to natural size", () => {
+		const a = app()
+		const host = { w: 800, h: 600 } as KeyHost
+		const key = (key: string) => keyCommand(a, { key } as KeyboardEvent, host)
+		key("+")
+		expect(a.view.z).toBeCloseTo(1.25)
+		key("-")
+		key("-")
+		expect(a.view.z).toBeCloseTo(0.8)
+		key("0")
+		expect(a.view.z).toBe(1)
+	})
 })

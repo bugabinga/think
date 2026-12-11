@@ -417,6 +417,11 @@ test("? opens and closes the help", async ({ page }) => {
 	await expect(page.locator("#help-close")).toBeFocused() // read on, or close at once
 	await page.keyboard.press("?")
 	await expect(page.locator("#help")).toBeHidden()
+	// a key for the canvas closes it first, and does nothing unseen behind it
+	await page.keyboard.press("?")
+	await page.keyboard.press("n")
+	await expect(page.locator("#help")).toBeHidden()
+	expect((await state(page)).nodes).toEqual([])
 })
 
 test("with reduced motion the view still follows a name growing off screen", async ({ page }) => {

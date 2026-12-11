@@ -80,9 +80,17 @@ svg {
 	opacity: 0.32;
 	transition: opacity 0.2s;
 }
-.corner:hover,
 .corner:focus-within {
 	opacity: 1;
+}
+/* hover only where there is a pointer that hovers: a tap would leave it lit */
+@media (hover: hover) {
+	.corner:hover {
+		opacity: 1;
+	}
+	.corner button:hover {
+		background: var(--line);
+	}
 }
 .corner button {
 	width: 40px;
@@ -90,9 +98,6 @@ svg {
 	border-radius: 10px;
 	display: grid;
 	place-items: center;
-}
-.corner button:hover {
-	background: var(--line);
 }
 .corner button:disabled {
 	opacity: 0.35;

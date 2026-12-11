@@ -1,4 +1,5 @@
 import { type App, SAFE } from "./app"
+import { clampZoom } from "./core/doc"
 import { deleteSelected } from "./ui/toast"
 
 /** The keyboard's commands on the canvas: placing, naming, moving between and linking nodes, undo. */
@@ -44,7 +45,10 @@ export function keyCommand(app: App, ev: KeyboardEvent, host: KeyHost): boolean 
 	else if (ev.altKey)
 		return false // Alt+arrows are the browser's back and forward
 	else if (k === "home") app.showAll(host.w, host.h)
-	else if (k.startsWith("arrow") && !mod) step(app, host.w, host.h, k.slice(5) as Dir, ev.shiftKey)
+	else if ((ev.key === "+" || ev.key === "=" || ev.key === "-" || ev.key === "0") && !mod) {
+		app.view.z = ev.key === "0" ? 1 : clampZoom(app.view.z * (ev.key === "-" ? 0.8 : 1.25)) // about the middle
+		app.moved()
+	} else if (k.startsWith("arrow") && !mod) step(app, host.w, host.h, k.slice(5) as Dir, ev.shiftKey)
 	else if (k === "l" && !mod && app.selNodes.size > 1) {
 		const sel = [...app.selNodes] // linked to the node selected last
 		app.link(sel, sel.pop() as number)

@@ -64,14 +64,20 @@ if (import.meta.env.DEV) {
 	tunePanel(tune, app)
 	$("help-btn").after(iconButton(TUNE, "Physics tuning", () => toggleCard(tune), { class: "" }))
 }
-// a press on the canvas or Escape closes an open card, and does nothing else
+// a press on the canvas, Escape or a key meant for the canvas closes an open card, and does nothing else:
+// nothing happens unseen behind it
 const closeCards = (e: Event) => {
 	if (cards.every((c) => c.hidden)) return
 	for (const c of cards) c.hidden = true
 	e.stopPropagation()
 }
 addEventListener("pointerdown", (e) => e.target === renderer.canvas && closeCards(e), { capture: true })
-addEventListener("keydown", (e) => e.key === "Escape" && closeCards(e), { capture: true })
+const keeps = new Set(["Tab", "Shift", "Control", "Alt", "Meta", "?"]) // moving through a card, or toggling it
+addEventListener(
+	"keydown",
+	(e) => !keeps.has(e.key) && !(e.target as Element).closest?.("input,textarea") && closeCards(e),
+	{ capture: true },
+)
 
 /* keep the node being edited clear of the sheet: pan it to the middle of the free side, and back after */
 let panBack: { x: number; y: number; ax: number; ay: number } | null = null
