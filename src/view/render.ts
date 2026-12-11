@@ -105,6 +105,53 @@ export class Renderer {
 		}
 	}
 
+	/**
+	 * Too far out for labels on nodes: a few are named, readable, below them on the canvas. The selected
+	 * first, then the one under the mouse, then the hubs (most links) wherever there is room.
+	 */
+	private farLabels(L: number, R: number, T: number, B: number) {
+		const { ctx, app } = this
+		const { g, view } = app
+		const z = view.z
+		const visible = (i: number) => g.x[i] > L && g.x[i] < R && g.y[i] > T && g.y[i] < B
+		const hubs: number[] = []
+		for (let i = 0; i < g.nodeEnd; i++)
+			if (g.alive(i) && g.degree[i] > 1 && g.title[i] && visible(i)) hubs.push(i)
+		hubs.sort((a, b) => g.degree[b] - g.degree[a])
+		const sel = app.selNodes.size <= 64 ? [...app.selNodes] : []
+		const order = [...sel, app.hoverNode, ...hubs.slice(0, 400)]
+		const taken: number[] = [] // screen boxes: x0, y0, x1, y1
+		ctx.font = FONT
+		ctx.textAlign = "center"
+		ctx.textBaseline = "top"
+		ctx.fillStyle = this.pal.dark ? this.pal.ink : this.pal.inkOnLight
+		let placed = 0
+		for (const [k, i] of order.entries()) {
+			if (i < 0 || !g.alive(i) || !g.title[i] || i === this.naming || !visible(i)) continue
+			const chosen = k <= sel.length // selected or hovered: always shown
+			if (!chosen && (placed >= 40 || app.selNodes.has(i) || i === app.hoverNode)) continue
+			const parts = Array.from(graphemes.segment(g.title[i]), (p) => p.segment)
+			const text = parts.length > 40 ? `${parts.slice(0, 39).join("")}…` : g.title[i]
+			const w = ctx.measureText(text).width
+			const sx = (g.x[i] - view.x) * z + this.w / 2
+			const sy = (g.y[i] + g.hh[i] - view.y) * z + this.h / 2 + 8
+			const box = [sx - w / 2 - 4, sy - 2, sx + w / 2 + 4, sy + 20]
+			let free = true
+			for (let q = 0; q < taken.length && free; q += 4)
+				free = box[0] > taken[q + 2] || box[2] < taken[q] || box[1] > taken[q + 3] || box[3] < taken[q + 1]
+			if (!free && !chosen) continue
+			taken.push(...box)
+			if (!chosen) placed++
+			ctx.globalAlpha = chosen ? 1 : 0.7 // a hub's name is a landmark, quieter than a chosen one's
+			ctx.save()
+			ctx.translate(g.x[i], g.y[i] + g.hh[i] + 8 / z)
+			ctx.scale(1 / z, 1 / z)
+			ctx.fillText(text, 0, 0)
+			ctx.restore()
+		}
+		ctx.globalAlpha = 1
+	}
+
 	/** Screen to world coordinates. */
 	toWorld(sx: number, sy: number) {
 		const v = this.app.view
@@ -418,22 +465,7 @@ export class Renderer {
 		}
 		this.lost = seen < g.nodeCount && !app.dragging // what is dragged is under the pointer
 		for (const i of app.selNodes) if (g.flags[i] & F.Pinned) this.node(i, t, true, px, z)
-		// too far out for labels on nodes: the selected keep theirs, readable, below them on the canvas
-		if (z <= 0.3 && app.selNodes.size <= 64) {
-			ctx.font = FONT
-			ctx.textAlign = "center"
-			ctx.textBaseline = "top"
-			ctx.fillStyle = pal.dark ? pal.ink : pal.inkOnLight
-			for (const i of app.selNodes) {
-				if (!g.title[i] || i === this.naming) continue
-				ctx.save()
-				ctx.translate(g.x[i], g.y[i] + g.hh[i] + 8 / z)
-				ctx.scale(1 / z, 1 / z)
-				const parts = Array.from(graphemes.segment(g.title[i]), (p) => p.segment)
-				ctx.fillText(parts.length > 40 ? `${parts.slice(0, 39).join("")}…` : g.title[i], 0, 0)
-				ctx.restore()
-			}
-		}
+		if (z <= 0.3) this.farLabels(L, R, T, B)
 		if (app.born.size) animating = true
 
 		// effects

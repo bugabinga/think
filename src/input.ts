@@ -259,8 +259,9 @@ export class Input {
 		const n = this.hitNode(w.x, w.y, 3 / z)
 		const e = n >= 0 ? -1 : this.hitLink(w.x, w.y, 8 / z)
 		this.r.canvas.style.cursor = n >= 0 ? "grab" : e >= 0 ? "pointer" : ""
-		if (e !== this.app.hoverLink) {
+		if (e !== this.app.hoverLink || n !== this.app.hoverNode) {
 			this.app.hoverLink = e
+			this.app.hoverNode = n
 			this.app.dirty = true
 		}
 	}

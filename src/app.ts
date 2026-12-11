@@ -44,6 +44,8 @@ export class App {
 	/** A node whose group the view keeps in sight while it settles after a link; -1 for none. */
 	follow = -1
 	hoverLink = -1
+	/** The node under the mouse: named when zoomed too far out for labels. */
+	hoverNode = -1
 	candidate = -1
 	ghost: number[] = []
 	/** A drag or blade swipe is under way: it records its own undo step, so undo and redo wait. */
@@ -174,7 +176,7 @@ export class App {
 		for (const i of this.selNodes) if (!keep || !this.g.alive(i)) this.selNodes.delete(i)
 		this.selLinks.clear()
 		this.born.clear()
-		this.candidate = this.hoverLink = this.fresh = this.follow = -1
+		this.candidate = this.hoverLink = this.hoverNode = this.fresh = this.follow = -1
 		this.editKey = "" // a title edit recorded against the old document goes on as its own step
 		this.ghost = []
 		this.dirty = true
@@ -300,7 +302,7 @@ export class App {
 		for (const e of this.selLinks) around.push(g.a[e], g.b[e])
 		for (const e of this.selLinks) g.removeLink(e)
 		g.removeNodes(this.selNodes)
-		this.hoverLink = -1 // it may be gone, its slot free for the next link made
+		this.hoverLink = this.hoverNode = -1 // it may be gone, its slot free for the next one made
 		this.selNodes.clear()
 		this.selLinks.clear()
 		this.wake(around.filter((i) => g.alive(i)))
