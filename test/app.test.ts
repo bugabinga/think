@@ -1,9 +1,23 @@
 import { describe, expect, it } from "vitest"
 import { App } from "../src/app"
-import { LIMITS, parseDoc, toDoc } from "../src/core/doc"
+import { type Doc, LIMITS, parseDoc, toDoc } from "../src/core/doc"
 import { generate } from "./gen"
 
 const app = () => new App((title) => 30 + title.length * 7)
+let big: Doc | undefined
+/** A 600-node canvas, settled once for every test that needs one, loaded as it was left. */
+function settledBig() {
+	if (!big) {
+		const a = app()
+		a.replace(generate("big", 4))
+		a.wake()
+		for (let k = 0; k < 3000; k++) a.sim.step(1 / 120)
+		big = a.doc()
+	}
+	const a = app()
+	a.replace(structuredClone(big))
+	return a
+}
 
 describe("app", () => {
 	it("a placed node is selected, but not as a selection you chose", () => {
@@ -303,11 +317,7 @@ describe("any sequence of commands", () => {
 
 describe("undo and the layout", () => {
 	it("undoing a colour change on a settled canvas warms nothing", () => {
-		const a = app()
-		a.replace(generate("big", 4))
-		a.wake()
-		for (let k = 0; k < 3000; k++) a.sim.step(1 / 120)
-		a.sim.freeze()
+		const a = settledBig()
 		a.awake = false // asleep, as the frame loop leaves it
 		a.select([0])
 		a.setColor(3)
@@ -318,11 +328,7 @@ describe("undo and the layout", () => {
 		expect(warm).toBe(0)
 	})
 	it("undoing a hub's delete puts the layout back as it was: nothing moves", () => {
-		const a = app()
-		a.replace(generate("big", 4))
-		a.wake()
-		for (let k = 0; k < 3000; k++) a.sim.step(1 / 120)
-		a.sim.freeze()
+		const a = settledBig()
 		a.awake = false
 		let hub = 0
 		for (let i = 0; i < a.g.nodeEnd; i++) if (a.g.degree[i] > a.g.degree[hub]) hub = i
@@ -350,11 +356,7 @@ describe("undo and the layout", () => {
 		expect(Math.abs(a.g.x[leaf] - x)).toBeGreaterThan(5)
 	})
 	it("undoing a quick step recorded on the way to rest warms only what differs", () => {
-		const a = app()
-		a.replace(generate("big", 4))
-		a.wake()
-		for (let k = 0; k < 3000; k++) a.sim.step(1 / 120)
-		a.sim.freeze()
+		const a = settledBig()
 		a.awake = true // still settling when the step is recorded
 		a.select([0])
 		a.setColor(3)
@@ -426,10 +428,7 @@ describe("a link moves what it links", () => {
 
 describe("a loaded canvas stays put", () => {
 	it("one edit after loading moves only what is near it", () => {
-		const a = app()
-		a.replace(generate("big", 4))
-		a.wake()
-		for (let k = 0; k < 3000; k++) a.sim.step(1 / 120)
+		const a = settledBig()
 		const doc = a.doc()
 		doc.links.reverse() // as after a reload: links get other ids
 		a.replace(doc)
