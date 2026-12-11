@@ -551,8 +551,14 @@ export class Input {
 		this.mode = null
 		this.app.dragging = false
 		if (cancel && this.cuts) this.app.revert()
-		else undoable(this.app, 0, this.cuts) // a swipe can cut links unseen: say so, with a way back
+		else if (this.cuts)
+			undoable(this.app, 0, this.cuts) // a swipe can cut links unseen: say so, with a way back
+		else if (this.press?.touch && !cancel && !this.panHinted) {
+			this.panHinted = true // a one-finger swipe that cut nothing was likely meant to pan
+			toast("Two fingers pan. One finger cuts links.")
+		}
 	}
+	private panHinted = false
 
 	/** Mouse wheel zooms; trackpad: pinch (ctrl+wheel) zooms, two-finger scroll pans. */
 	private wheel(ev: WheelEvent) {

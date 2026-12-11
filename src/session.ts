@@ -99,7 +99,7 @@ export function startSession(app: App) {
 	}
 
 	/** Keeps the shared canvas as yours; asks first (`sure` false) when that replaces one with nodes. */
-	const keep = async (sure = false) => {
+	const keep = async (sure = false): Promise<unknown> => {
 		const got = await own()
 		if (!got || !viewing) return
 		const previous = got.doc
