@@ -121,6 +121,12 @@ export class Simulation {
 		return this.idle > EXHAUST
 	}
 
+	/** Settled, or loaded as it was left: nothing moves until interaction warms it. */
+	freeze() {
+		this.sync()
+		this.cold.fill(EXHAUST + 1)
+	}
+
 	/**
 	 * Marks user interaction: undoes cooling, so the layout reacts at full strength. Only around `nodes`,
 	 * if given (see HOPS, HEAT); all of it otherwise.

@@ -164,6 +164,7 @@ function frame(t: number) {
 				app.awake = false
 				app.follow = -1
 				app.sim.unplant()
+				app.sim.freeze()
 				app.g.vx.fill(0)
 				app.g.vy.fill(0)
 				app.unsaved = true // the layout settled somewhere new

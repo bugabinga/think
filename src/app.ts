@@ -168,6 +168,7 @@ export class App {
 	 */
 	replace(doc: Doc, keep = false) {
 		load(this.g, doc)
+		this.sim.freeze() // a loaded layout stays as it was: only what changes later moves
 		this.refit()
 		if (doc.view && !keep) Object.assign(this.view, doc.view)
 		for (const i of this.selNodes) if (!keep || !this.g.alive(i)) this.selNodes.delete(i)
