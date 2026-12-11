@@ -19,7 +19,7 @@ async function load(): Promise<Stored> {
 	try {
 		raw = await get(KEY)
 	} catch {
-		return { doc: null } // no IndexedDB (private mode): the canvas works, it just isn't kept
+		return { doc: null, problem: "locked" } // a failed read is not evidence that the slot is empty
 	}
 	if (raw === undefined) return { doc: null }
 	const doc = parseDoc(raw)

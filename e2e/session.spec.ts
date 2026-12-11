@@ -1,3 +1,4 @@
+import { deflateRawSync } from "node:zlib"
 import { type BrowserContext, expect, type Page, test } from "@playwright/test"
 import { SAVE_DELAY, VIEW_SAVE_EVERY } from "../src/timing"
 import { at, FRAME, hearing, open, place, ready, saved, settle, state, tick } from "./helpers"
@@ -49,6 +50,21 @@ test.beforeEach(async ({ page }) => {
 })
 test.afterEach(() => expect(errors).toEqual([]))
 
+test("entry page negotiates only acceptable encodings", async ({ request }) => {
+	for (const [accept, encoding] of [
+		["gzip;q=0, *;q=1", "identity"],
+		["x-not-gzip", "identity"],
+		["GZIP;q=0.8, identity;q=0.2", "gzip"],
+		["gzip;q=0.2, identity;q=0.8", "identity"],
+	]) {
+		const res = await request.head("/", { headers: { "Accept-Encoding": accept } })
+		expect(res.status()).toBe(200)
+		expect(res.headers()["content-encoding"] ?? "identity").toBe(encoding)
+	}
+	const refused = await request.head("/", { headers: { "Accept-Encoding": "*;q=0" } })
+	expect(refused.status()).toBe(406)
+})
+
 test("the first change to a shared canvas says it is not saved, and offers to keep it", async ({
 	page,
 	context,
@@ -86,8 +102,7 @@ test("opening a share in a tab with undo history changes nothing, so warns of no
 	context,
 }) => {
 	await canvas(page, ["mine"])
-	await page.mouse.click(300, 600)
-	await page.keyboard.press("Enter")
+	await place(page, [[300, 600]])
 	const hash = await shareOf(context, ["SHARED"])
 	await page.evaluate((h) => {
 		location.hash = h
@@ -118,6 +133,146 @@ test("leaving and re-entering a share quickly never saves it as your own", async
 	await expect(page.locator("#banner")).toBeVisible()
 	expect(await page.evaluate(() => window.think.app.g.title[0])).toBe("SHARED")
 	expect(await stored(page)).toEqual(["mine", "also mine"])
+})
+
+test("clearing a pending share link discards its eventual response", async ({ page }) => {
+	await canvas(page, ["mine"])
+	const path = "/api/shares/AAAAAAAAAAAAAAAA"
+	const request = page.waitForRequest(`**${path}`)
+	let release!: () => void
+	const response = new Promise<void>((done) => {
+		release = done
+	})
+	await page.route(`**${path}`, async (route) => {
+		await response
+		await route.fulfill({ body: deflateRawSync('{"v":1,"nodes":[],"links":[]}') })
+	})
+	await page.evaluate(() => {
+		location.hash = "#s=AAAAAAAAAAAAAAAA"
+	})
+	await request
+	await page.evaluate(
+		() =>
+			new Promise<void>((done) => {
+				addEventListener("hashchange", () => done(), { once: true })
+				location.hash = ""
+			}),
+	)
+	release()
+	await saved(page)
+	await expect(page.locator("#banner")).toBeHidden()
+	expect(await page.evaluate(() => window.think.app.g.title[0])).toBe("mine")
+})
+
+/** One read fails; subsequent real transactions (including writes) remain possible. */
+function failNextRead() {
+	const get = IDBObjectStore.prototype.get
+	IDBObjectStore.prototype.get = () => {
+		IDBObjectStore.prototype.get = get
+		throw new Error("read failed")
+	}
+}
+
+test("a failed startup read never permits saving over the unseen canvas", async ({ page }) => {
+	await canvas(page, ["mine"])
+	await page.addInitScript(failNextRead)
+	await page.reload()
+	await ready(page)
+	await expect(page.locator("#toast")).toContainText("not saved")
+	await place(page, [[300, 600]])
+	await saved(page)
+	expect(await stored(page)).toEqual(["mine"])
+})
+
+for (const action of ["back", "keep"] as const) {
+	test(`failed read on ${action} leaves both canvases intact and locks later saves`, async ({
+		page,
+		context,
+	}) => {
+		await canvas(page, ["mine"])
+		const hash = await shareOf(context, ["SHARED"])
+		await page.goto(hash)
+		await expect(page.locator("#banner")).toBeVisible()
+		await page.evaluate(failNextRead)
+		await page.locator(`#${action}`).click()
+		await saved(page)
+		expect(new URL(page.url()).hash).toBe(hash)
+		await expect(page.locator("#banner")).toBeVisible()
+		expect(await page.evaluate(() => window.think.app.g.title[0])).toBe("SHARED")
+		await page.locator("#back").click() // a later successful read is not permission to write
+		await expect(page.locator("#banner")).toBeHidden()
+		expect(await page.evaluate(() => window.think.app.g.title[0])).toBe("mine")
+		await place(page, [[300, 600]])
+		await saved(page)
+		expect(await stored(page)).toEqual(["mine"])
+	})
+}
+
+test("failed browser Back restores the displayed share URL and keeps its edits", async ({
+	page,
+	context,
+}) => {
+	await canvas(page, ["mine"])
+	const hash = await shareOf(context, ["SHARED"])
+	await page.goto(hash)
+	await expect(page.locator("#banner")).toBeVisible()
+	await place(page, [[300, 600]])
+	await page.evaluate(failNextRead)
+	await page.evaluate(() => history.back())
+	await expect(page.locator("#toast")).toContainText("could not be read")
+	expect(new URL(page.url()).hash).toBe(hash)
+	expect((await state(page)).nodes).toHaveLength(2)
+	expect(await stored(page)).toEqual(["mine"])
+})
+
+function failNextWrite() {
+	const put = IDBObjectStore.prototype.put
+	IDBObjectStore.prototype.put = function (...args) {
+		IDBObjectStore.prototype.put = put
+		const req = put.apply(this, args)
+		this.transaction.abort()
+		return req
+	}
+}
+
+test("opening a share cannot discard local edits when their write fails", async ({ page, context }) => {
+	await canvas(page, ["mine"])
+	const hash = await shareOf(context, ["SHARED"])
+	await page.evaluate(failNextWrite)
+	await page.evaluate((hash) => {
+		const { app } = window.think
+		app.setTitle(app.addNode(200, 0), "unsaved")
+		location.hash = hash
+	}, hash)
+	await expect(page.locator("#toast")).toContainText("Staying on your canvas")
+	expect(new URL(page.url()).hash).toBe("")
+	await expect(page.locator("#banner")).toBeHidden()
+	expect(await stored(page)).toEqual(["mine"])
+	await saved(page)
+	expect(await stored(page)).toEqual(["mine", "unsaved"])
+})
+
+test("a failed Keep preserves the link and edits for retry", async ({ page, context }) => {
+	await canvas(page, ["mine"])
+	const hash = await shareOf(context, ["SHARED"])
+	await page.goto(hash)
+	await expect(page.locator("#banner")).toBeVisible()
+	await place(page, [[300, 600]])
+	await page.evaluate(failNextWrite)
+	const keep = async () => {
+		await page.locator("#keep").click()
+		await page.getByRole("button", { name: "Replace mine" }).click()
+		await saved(page)
+	}
+	await keep()
+	await expect(page.locator("#toast")).toContainText("Could not keep")
+	expect(new URL(page.url()).hash).toBe(hash)
+	await expect(page.locator("#banner")).toBeVisible()
+	expect(await stored(page)).toEqual(["mine"])
+	await keep()
+	expect(new URL(page.url()).hash).toBe("")
+	await expect(page.locator("#banner")).toBeHidden()
+	expect(await stored(page)).toEqual(["SHARED", ""])
 })
 
 test("a tab that changed nothing does not overwrite another tab's work", async ({ page, context }) => {
@@ -302,7 +457,6 @@ test("a tab whose view only moved still follows another tab's saves", async ({ p
 test("Delete and Escape still work after clicking a toolbar button", async ({ page }) => {
 	const [a] = await place(page, [[600, 400]])
 	const p = await at(page, a)
-	await page.mouse.click(p.x, p.y)
 	await page.getByRole("button", { name: "Magenta" }).click()
 	await page.keyboard.press("Escape")
 	expect(await page.evaluate(() => window.think.app.selNodes.size)).toBe(0)
@@ -314,7 +468,6 @@ test("Delete and Escape still work after clicking a toolbar button", async ({ pa
 
 test("Enter after clicking a colour opens the node, not the colour again", async ({ page }) => {
 	await place(page, [[600, 400]])
-	await page.keyboard.press("Enter")
 	await page.getByRole("button", { name: "Blue" }).click()
 	const depth = await page.evaluate(() => window.think.app.history.depth)
 	await page.keyboard.press("Enter")
@@ -324,7 +477,6 @@ test("Enter after clicking a colour opens the node, not the colour again", async
 
 test("the sheet follows undo of a note", async ({ page }) => {
 	await place(page, [[600, 400]])
-	await page.keyboard.press("Enter") // ends naming the new node
 	await page.keyboard.press("Enter") // opens it
 	await page.locator("#sheet .md").click()
 	await page.locator("#sheet textarea").fill("my note")
@@ -345,9 +497,10 @@ test("leaving an edited share says the changes were not kept, and can return to 
 	}, hash)
 	await tick(page, FRAME)
 	await expect(page.locator("#banner")).toBeVisible()
-	await page.mouse.click(300, 600)
-	await page.keyboard.type("edit")
+	await place(page, [[300, 600]])
 	await page.keyboard.press("Enter")
+	await page.locator("#sheet .title").fill("edit")
+	await page.keyboard.press("Escape")
 	await page.locator("#back").click()
 	await tick(page, FRAME)
 	await expect(page.locator("#banner")).toBeHidden()

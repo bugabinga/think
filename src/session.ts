@@ -27,7 +27,7 @@ const sharing = () => io(import("./share"))
  */
 export function startSession(app: App) {
 	let writable = false // false until loaded, and for good if the stored canvas could not be set aside
-	let viewing = false
+	let viewing = "" // hash of the displayed snapshot, not one still loading
 	let latest = 0
 	const banner = $("banner")
 
@@ -37,24 +37,33 @@ export function startSession(app: App) {
 	// saves heard from other tabs, and how many of them this tab's canvas has caught up with
 	let heard = 0
 	let upTo = 0
-	const save = async () => {
-		if (!writable || viewing || !(app.unsaved || app.viewMoved)) return
-		if (!app.unsaved && heard > upTo) return // only a view, on a canvas another tab saved anew: follow first
+	let pending: Promise<boolean> | undefined
+	const save = () => {
+		if (!writable || viewing || !(app.unsaved || app.viewMoved)) return pending
+		if (!app.unsaved && heard > upTo) return pending // only a view: follow the newer canvas first
+		pending = write()
+		return pending
+	}
+	const write = async () => {
 		const content = app.unsaved
+		const moved = app.viewMoved
 		app.unsaved = app.viewMoved = false
 		// other tabs follow content; a view of this tab's own is nothing for them to reload
 		const at = heard
 		if (await saveLocal(app.doc())) {
 			upTo = Math.max(upTo, at) // written over them
-			return content && tabs.postMessage("saved")
+			if (content) tabs.postMessage("saved")
+			return true
 		}
 		app.unsaved ||= content // tried again by the next save: leaving the page, or the next change
-		if (unkept) return // said once: every later save fails the same way
+		app.viewMoved ||= moved
+		if (unkept) return false
 		unkept = true
 		toast(
 			"This browser is not keeping your canvas (private window or full storage). A share link keeps it.",
 			[["OK", () => {}]],
 		)
+		return false
 	}
 	// a tab with unsaved content keeps it, and its next save wins; one whose view only moved follows
 	let missed = false // a save announced mid-gesture: followed once it ends, if it changed nothing here
@@ -66,7 +75,9 @@ export function startSession(app: App) {
 		if (busy()) return
 		const run = latest // not a step of its own: a share link opening meanwhile must not be cancelled
 		const at = heard
-		const { doc } = await load()
+		const stored = await load()
+		if (!stored) return
+		const { doc } = stored
 		if (run === latest) upTo = Math.max(upTo, at)
 		if (!doc || run !== latest || busy() || sameContent(doc, app.doc())) return
 		// keeps this tab's view and selection; the layout stays as saved, for the other tab to settle:
@@ -78,19 +89,19 @@ export function startSession(app: App) {
 	}
 	tabs.onmessage = () => {
 		heard++
-		io(follow())
+		if (app.ready) io(follow())
 		dispatchEvent(new Event("think:heard")) // another tab's save, taken up: for whoever waits on it
 	}
 	let warned = false
 	let unwarn = () => {}
-	const show = (doc: Doc, shared: boolean) => {
-		viewing = shared
+	const show = (doc: Doc, hash = "") => {
+		viewing = hash
 		warned = false
 		unwarn() // about the canvas being left
-		banner.hidden = !shared
+		banner.hidden = !hash
 		app.replace(doc) // asleep: the layout stays exactly as it was left
 		// whole, not as the sharer's screen framed it; a phone shows the gist rather than a smudge
-		if (shared) app.showAll(innerWidth, innerHeight, undefined, phone() ? 0.6 : 0)
+		if (hash) app.showAll(innerWidth, innerHeight, undefined, phone() ? 0.6 : 0)
 		app.awake = false
 		app.history.clear()
 		app.unsaved = app.viewMoved = false // just loaded: nothing of this tab's to save yet
@@ -98,69 +109,106 @@ export function startSession(app: App) {
 	}
 	const clearHash = () => history.replaceState(null, "", location.pathname + location.search)
 	/** Your own canvas, from a store that may not answer, as can happen: it is not waited for. */
-	const load = () =>
-		Promise.race([
+	const load = async () => {
+		const stored = await Promise.race([
 			loadLocal(),
 			new Promise<Stored>((done) => setTimeout(done, STORE_PATIENCE, { doc: null, problem: "stuck" })),
 		])
-	const stuck = () =>
-		toast("Your saved canvas is not answering. Reload to try again; changes here are not saved.", [
-			["OK", () => {}],
-		])
-	/** Loads your own canvas; undefined if this step was overtaken by a newer one, or the store is stuck. */
-	const own = async () => {
-		const run = ++latest
-		const stored = await load()
-		if (run !== latest) return
-		if (stored.problem !== "stuck") return stored
-		writable = false // nor written to, over what it holds
-		stuck()
+		if (stored.problem === "stuck" || stored.problem === "locked") {
+			writable = false // every read guards the same storage slot; only a reload unlocks it
+			toast(
+				stored.problem === "stuck"
+					? "Your saved canvas is not answering. Reload to try again; changes here are not saved."
+					: "Your saved canvas could not be read. It is left untouched; changes here are not saved.",
+				[["OK", () => {}]],
+			)
+			return
+		}
+		return stored
 	}
-	const home = async () => {
-		const got = await own()
-		if (got) show(got.doc ?? EMPTY, false)
+	const home = async (run: number) => {
+		const hash = location.hash
+		const got = await load()
+		if (run !== latest || location.hash !== hash) return
+		if (got) show(got.doc ?? EMPTY)
+		else history.replaceState(null, "", viewing) // the shared canvas is still on screen
+	}
+
+	// Do not discard local edits (including edits during a write) until their write commits.
+	async function enterShare(doc: Doc, hash: string, run: number, urlHash: string) {
+		while (!viewing) {
+			const writing = save()
+			const kept = await writing
+			if (run !== latest || location.hash !== urlHash) return false
+			if (writing !== pending) continue
+			if (kept === false || (!writable && app.unsaved)) {
+				clearHash()
+				toast("Your edits could not be saved. Staying on your canvas.")
+				return false
+			}
+			if (!app.unsaved && !(writable && app.viewMoved && heard <= upTo)) break
+		}
+		if (location.hash !== hash) history.replaceState(null, "", hash)
+		show(doc, hash)
+		return true
 	}
 
 	async function followHash() {
-		if (!isShareLink(location.hash)) {
-			if (viewing) await home()
+		const hash = location.hash
+		const run = ++latest // leaving a still-loading share cancels it, even before its banner appears
+		if (!isShareLink(hash)) {
+			if (viewing) await home(run)
 			return
 		}
-		save()
-		const run = ++latest
+		if (hash === viewing) return // a cancelled departure: keep edits and undo history
 		let doc: Doc | null
 		try {
-			doc = await io(sharing().then((m) => m.readShareLink(location.hash)))
+			doc = await io(sharing().then((m) => m.readShareLink(hash)))
 		} catch {
 			// not now, not never: the link stays, to try again
-			if (run === latest) toast("The shared canvas could not be loaded just now. Reload to try again.")
+			if (run === latest && location.hash === hash)
+				toast("The shared canvas could not be loaded just now. Reload to try again.")
 			return
 		}
-		if (run !== latest) return
-		if (doc) return show(doc, true)
+		if (run !== latest || location.hash !== hash) return
+		if (doc) return enterShare(doc, hash, run, hash)
 		clearHash()
 		toast("This share link is broken or no longer available.")
-		if (viewing) await home()
+		if (viewing) await home(run)
 	}
 
+	const keepButton = $<HTMLButtonElement>("keep")
 	/** Keeps the shared canvas as yours; asks first (`sure` false) when that replaces one with nodes. */
 	const keep = async (sure = false): Promise<unknown> => {
-		const got = await own()
-		if (!got || !viewing) return
+		const hash = location.hash
+		if (!viewing || viewing !== hash) return
+		const run = ++latest
+		const got = await load()
+		if (!got || run !== latest || hash !== location.hash) return
+		if (!writable) return toast("Cannot keep this canvas. Reload to try again.")
 		const previous = got.doc
 		const n = previous?.nodes.length ?? 0
 		if (n && !sure)
 			return toast(`This replaces your own canvas (${n.toLocaleString()} node${n === 1 ? "" : "s"}).`, [
-				["Replace mine", () => keep(true)],
+				["Replace mine", () => run === latest && keep(true)],
 				["Cancel", () => {}],
 			])
+		const at = heard
+		app.unsaved = app.viewMoved = false // later edits during the write still need their own save
+		keepButton.disabled = true // a second Keep must not replace the undo base with our own write
+		const kept = await saveLocal(app.doc())
+		keepButton.disabled = false
+		if (kept) {
+			upTo = Math.max(upTo, at)
+			tabs.postMessage("saved")
+		}
+		if (run !== latest || hash !== location.hash) return
+		if (!kept) return toast("Could not keep this canvas. Its share link is unchanged.")
 		clearHash()
-		viewing = false
+		viewing = ""
 		banner.hidden = true
 		unwarn()
-		app.unsaved = true
 		save()
-		if (!writable) return toast("Kept here, but it cannot be saved.")
 		if (!previous?.nodes.length) return toast("Kept as your canvas.")
 		// your previous canvas stays in reach for as long as this tab is open: past the oldest undo step,
 		// or at once from the toast, as a step of its own
@@ -172,26 +220,25 @@ export function startSession(app: App) {
 			8000,
 		)
 	}
-	$("keep").onclick = () => keep()
+	keepButton.onclick = () => keep()
 	$("back").onclick = async () => {
-		const edited = warned ? app.doc() : null // changes to the shared canvas, never saved
-		const hash = location.hash
-		const got = await own()
-		if (!got) return // still on the shared canvas, and its link
+		const hash = viewing
+		const urlHash = location.hash
+		const run = ++latest
+		const got = await load()
+		if (!got || run !== latest || location.hash !== urlHash) return
+		const edited = warned ? app.doc() : null // include edits made while the read was pending
 		clearHash()
-		show(got.doc ?? EMPTY, false)
+		show(got.doc ?? EMPTY)
 		if (edited)
 			toast(
 				"Back to your canvas. Your changes to the shared one were not kept.",
 				[
 					[
 						"Return to them",
-						() => {
-							save() // your own canvas first: it is being left again
-							++latest // overtakes any step still loading
-							history.replaceState(null, "", hash)
-							show(edited, true)
-							warned = true // already said
+						async () => {
+							if (run !== latest) return
+							if (await enterShare(edited, hash, ++latest, location.hash)) warned = true
 						},
 					],
 				],
@@ -218,7 +265,6 @@ export function startSession(app: App) {
 	setInterval(() => app.viewMoved && !app.dragging && save(), VIEW_SAVE_EVERY)
 	addEventListener("pagehide", save)
 	document.addEventListener("visibilitychange", () => document.hidden && save())
-	addEventListener("hashchange", followHash)
 
 	return {
 		save,
@@ -229,20 +275,15 @@ export function startSession(app: App) {
 			save()
 		},
 		async start() {
-			const run = ++latest
 			const stored = await load()
-			// whatever opens meanwhile: this is what the store allows
-			writable = stored.problem !== "locked" && stored.problem !== "stuck"
-			if (stored.problem === "stuck") stuck()
-			else if (stored.problem === "locked")
-				toast("Your saved canvas could not be read. It is left untouched; changes here are not saved.", [
-					["OK", () => {}],
-				])
-			else if (stored.problem === "unreadable")
+			writable = !!stored
+			if (stored?.problem === "unreadable")
 				toast("Your saved canvas could not be read. It was set aside; starting fresh.", [["OK", () => {}]])
-			else if (stored.doc && run === latest) show(stored.doc, false)
+			else if (stored?.doc) show(stored.doc)
+			addEventListener("hashchange", followHash)
 			app.ready = true // not waiting for a shared canvas: it shows over this one
 			await followHash()
+			if (heard > upTo && !viewing) await follow()
 			app.emit(false)
 		},
 	}
