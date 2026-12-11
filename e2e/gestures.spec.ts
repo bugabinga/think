@@ -89,10 +89,14 @@ test("keyboard only: N places, typing names, arrows move between nodes", async (
 	expect(before).toHaveLength(1)
 	await page.keyboard.press("Delete")
 	expect((await state(page)).nodes).toHaveLength(2)
-	// N is always a new node, even with an untitled one selected; Shift+arrows add to the selection, the
+	// typing on an untitled node names it, even starting with N; Shift+arrows add to the selection, the
 	// placed node included; L links it to the node added last
 	await page.keyboard.press("n")
 	await page.keyboard.press("Enter")
+	await page.keyboard.type("nope")
+	await page.keyboard.press("Enter")
+	expect((await state(page)).nodes).toHaveLength(3)
+	expect(await page.evaluate(() => window.think.app.g.title.includes("nope"))).toBe(true)
 	await page.keyboard.press("n")
 	expect((await state(page)).nodes).toHaveLength(4)
 	await page.keyboard.type("Four")
@@ -409,5 +413,69 @@ test("double click opens a node; a click that closes the help card creates nothi
 	expect(await page.evaluate(() => window.think.app.g.nodeCount)).toBe(1)
 	await page.locator("#help-btn").click()
 	await page.keyboard.press("Escape")
+	await expect(page.locator("#help")).toBeHidden()
+})
+
+test("every delete and blade cut says so, with Undo", async ({ page }) => {
+	const hub = await star(page)
+	const p = await at(page, hub)
+	await page.mouse.move(p.x - 140, p.y - 40)
+	await page.mouse.down()
+	await page.mouse.move(p.x + 140, p.y - 40, { steps: 12 })
+	await page.mouse.up()
+	const cut = 3 - (await state(page)).links.length
+	expect(cut).toBeGreaterThan(0)
+	await expect(page.locator("#toast")).toContainText(`Cut ${cut} link`)
+	await page.locator("#toast .act").click()
+	expect((await state(page)).links).toHaveLength(3)
+	await page.keyboard.press("Control+a")
+	await page.keyboard.press("Delete")
+	await expect(page.locator("#toast")).toContainText("Deleted 4 ideas")
+	await page.locator("#toast .act").click()
+	expect((await state(page)).nodes).toHaveLength(4)
+})
+
+test("an arrow from a new node's empty name moves on without leaving a blank behind", async ({ page }) => {
+	const [a] = await place(page, [[400, 400]])
+	await page.keyboard.type("Kept")
+	await page.keyboard.press("Enter")
+	await place(page, [[800, 400]]) // a new node, its name open
+	await page.keyboard.press("ArrowLeft")
+	const s = await state(page)
+	expect(s.nodes).toEqual([a])
+	expect(s.sel).toEqual([a])
+	await page.keyboard.press("Space") // in an empty name a space does nothing at all
+})
+
+test("a group drag links to the node nearest the one in hand", async ({ page }) => {
+	const [a, b, c, d] = await place(page, [
+		[300, 250],
+		[700, 250],
+		[300, 600],
+		[700, 600],
+	])
+	await page.keyboard.press("Enter") // keeps the last one, unnamed
+	await page.evaluate(
+		([a, b]) => {
+			const { app } = window.think
+			app.select([a, b])
+		},
+		[a, b],
+	)
+	const pb = await at(page, b)
+	const pd = await at(page, d)
+	await drag(page, pb, { x: pd.x, y: pd.y - 75 }, 20, 30)
+	const links = (await state(page)).links.map(([x, y]) => [x, y].sort().join())
+	expect(links).toContain([b, d].sort().join())
+	expect(links).not.toContain([b, c].sort().join())
+})
+
+test("the help card closes with its own button", async ({ page }) => {
+	await page.locator("#help-btn").click()
+	await expect(page.locator("#help")).toBeVisible()
+	const box = await page.locator("#help").boundingBox()
+	const undo = await page.locator("#undo").boundingBox()
+	expect((box?.y ?? 0) > (undo?.y ?? 0) + (undo?.height ?? 0)).toBe(true) // covers no control
+	await page.locator("#help-close").click()
 	await expect(page.locator("#help")).toBeHidden()
 })

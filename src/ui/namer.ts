@@ -6,14 +6,11 @@ import { h } from "./dom"
 
 /**
  * Keys that mean nothing in the empty name of a node never named: they end naming and act on the canvas
- * (pan, delete...). Not when held, nor in a rename: clearing a name must not go on to delete the node.
+ * (move on, select all). Not when held, nor in a rename. Never Backspace or Delete: clearing a name must
+ * not go on to delete the node.
  */
 const passes = (e: KeyboardEvent) =>
-	e.repeat
-		? false
-		: e.metaKey || e.ctrlKey
-			? /^[zya]$/i.test(e.key)
-			: e.key === " " || /^(Home|Arrow)/.test(e.key) // never Backspace or Delete: a name field never deletes
+	!e.repeat && (e.metaKey || e.ctrlKey ? /^a$/i.test(e.key) : /^(Home|Arrow)/.test(e.key))
 
 /** Undo and redo always belong to the canvas: naming is one of its undo steps, not a text field's. */
 const history = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && /^[zy]$/i.test(e.key)
@@ -28,6 +25,8 @@ export class Namer {
 	/** Where naming began, for Escape to go back to. */
 	private mark = { title: "", pushes: 0 }
 	private cancelled = false
+	/** Naming ended by moving on (Escape, an arrow): a node just placed and still unnamed goes too. */
+	private dropBlank = false
 	private opened = 0
 	/** A double tap on the node, its second tap landing on the name: open the node. */
 	onOpen = () => {}
@@ -52,9 +51,18 @@ export class Namer {
 			if (e.key === "Enter" || e.key === "Escape") {
 				e.preventDefault()
 				e.stopPropagation()
-				this.cancelled = e.key === "Escape"
+				this.cancelled = this.dropBlank = e.key === "Escape"
 				this.el.blur()
-			} else if (history(e) || (!this.el.value && !this.mark.title && passes(e))) this.el.blur() // on to the canvas's handler
+			} else if (history(e))
+				this.el.blur() // on to the canvas's handler
+			else if (!this.el.value && !this.mark.title) {
+				if (e.key === " ")
+					e.preventDefault() // a name never starts with a space
+				else if (passes(e)) {
+					this.dropBlank = !e.ctrlKey && !e.metaKey // moving on from it, not taking it along
+					this.el.blur() // on to the canvas's handler
+				}
+			}
 		})
 		this.el.addEventListener("blur", () => this.close())
 		// a tap on a selected node opened this: a second tap, now on the name, makes it a double tap
@@ -70,7 +78,7 @@ export class Namer {
 	open(i: number, text?: string) {
 		this.mark = this.app.markTitle(i)
 		this.opened = now()
-		this.cancelled = false
+		this.cancelled = this.dropBlank = false
 		if (text !== undefined) this.app.setTitle(i, text)
 		this.node = this.r.naming = i
 		this.el.value = this.app.g.title[i]
@@ -83,8 +91,12 @@ export class Namer {
 	private close() {
 		const i = this.node
 		if (i < 0) return
-		if (this.cancelled) this.app.cancelTitle(i, this.mark)
-		this.app.seal()
+		const app = this.app
+		if (this.cancelled) app.cancelTitle(i, this.mark)
+		// the placement is still the last undo step: take it back, as if the click never happened
+		if (this.dropBlank && app.fresh === i && !app.g.title[i] && app.history.pushes === this.mark.pushes)
+			app.revert()
+		app.seal()
 		this.node = this.r.naming = -1
 		this.el.hidden = true
 		this.app.dirty = true

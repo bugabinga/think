@@ -3,7 +3,7 @@ import { clampZoom, LIMITS } from "./core/doc"
 import { F, type Graph } from "./core/graph"
 import { type KeyHost, keyCommand } from "./keys"
 import { speed, type Trail } from "./speed"
-import { toast } from "./ui/toast"
+import { deleteSelected, toast, undoable } from "./ui/toast"
 import type { Renderer } from "./view/render"
 
 const LONG_PRESS = 430
@@ -90,7 +90,8 @@ export class Input {
 	/** Recent drag positions on screen, for the pointer speed. */
 	private trail: Trail = []
 	private bladeAt = { x: 0, y: 0 }
-	private cutting = false
+	/** Links the blade cut, this gesture. */
+	private cuts = 0
 	private wheelAt = 0
 	private wheelZooms = false
 	trashShown = false
@@ -405,8 +406,11 @@ export class Input {
 				if (app.selNodes.has(g.a[e])) linked[g.b[e]] = 1
 				if (app.selNodes.has(g.b[e])) linked[g.a[e]] = 1
 			}
+		const grab = (this.press as Press).target
 		let best = -1
 		let bd = th
+		let near = -1 // the target nearest the node in hand wins: it is where the eye is
+		let nd = th
 		for (let t = 0; t < g.nodeEnd; t++) {
 			g.flags[t] &= ~F.Held
 			if (!g.alive(t) || g.flags[t] & F.Pinned) continue
@@ -427,7 +431,13 @@ export class Input {
 				bd = d
 				best = t
 			}
+			const dg = gap(g, grab, t)
+			if (dg < nd) {
+				nd = dg
+				near = t
+			}
 		}
+		if (near >= 0) best = near
 		app.ghost = best >= 0 ? [...app.selNodes].filter((s) => g.linkBetween(s, best) < 0) : []
 		app.candidate = app.ghost.length ? best : -1
 	}
@@ -474,8 +484,7 @@ export class Input {
 		this.r.canvas.style.cursor = ""
 		if (!cancel) {
 			if (app.trashHot) {
-				app.deleteSelection(false)
-				toast("Deleted", [["Undo", () => app.undo()]], 5000)
+				deleteSelected(app, false)
 			} else if (app.candidate >= 0) app.link(app.ghost, app.candidate, false)
 		}
 		app.candidate = -1
@@ -492,7 +501,7 @@ export class Input {
 		const pr = this.press as Press
 		this.mode = "blade"
 		this.app.dragging = true
-		this.cutting = false
+		this.cuts = 0
 		this.bladeAt = { x: pr.sx, y: pr.sy }
 		this.app.trail.push({ x: pr.sx, y: pr.sy, t: now() })
 	}
@@ -505,10 +514,7 @@ export class Input {
 		for (let e = 0; e < g.linkEnd; e++) {
 			if (!g.linkAlive[e]) continue
 			if (!segmentsMeet(a.x, a.y, b.x, b.y, g.x[g.a[e]], g.y[g.a[e]], g.x[g.b[e]], g.y[g.b[e]])) continue
-			if (!this.cutting) {
-				app.commit()
-				this.cutting = true
-			}
+			if (!this.cuts++) app.commit()
 			app.cut(e)
 		}
 		this.bladeAt = { x: sx, y: sy }
@@ -520,7 +526,8 @@ export class Input {
 	private endBlade(cancel = false) {
 		this.mode = null
 		this.app.dragging = false
-		if (cancel && this.cutting) this.app.revert()
+		if (cancel && this.cuts) this.app.revert()
+		else undoable(this.app, 0, this.cuts) // a swipe can cut links unseen: say so, with a way back
 	}
 
 	/** Mouse wheel zooms; trackpad: pinch (ctrl+wheel) zooms, two-finger scroll pans. */

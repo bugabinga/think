@@ -43,6 +43,10 @@ const toggleCard = (card: HTMLElement) => {
 	for (const c of cards) c.hidden = c === card ? !c.hidden : true
 }
 $("help-btn").onclick = () => toggleCard(cards[0])
+$("help-close").onclick = () => {
+	cards[0].hidden = true
+	$("help-btn").focus()
+}
 if (import.meta.env.DEV) {
 	const tune = h("div", { class: "card glass", hidden: true })
 	document.body.append(tune)

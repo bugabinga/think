@@ -194,13 +194,17 @@ test("typing on a selected untitled node names it", async ({ page }) => {
 	await expect.poll(title).toBe("")
 })
 
-test("Escape takes a name back; F2 renames; Ctrl+Z in a new node's name takes back node and name", async ({
+test("Escape takes a new node back; F2 renames; Ctrl+Z in a new node's name takes back node and name", async ({
 	page,
 }) => {
 	const nodes = async () => (await state(page)).nodes.length
 	await page.mouse.click(600, 400)
 	await page.keyboard.type("Idea")
 	await page.keyboard.press("Escape")
+	expect(await nodes()).toBe(0)
+	expect(await page.evaluate(() => window.think.app.history.depth)).toBe(0) // nothing to undo either
+	await page.mouse.click(600, 400)
+	await page.keyboard.press("Enter") // a node with no name, on purpose
 	const a = (await state(page)).nodes[0]
 	const title = () => page.evaluate((i) => window.think.app.g.title[i], a)
 	expect([await title(), await nodes()]).toEqual(["", 1])

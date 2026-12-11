@@ -1,4 +1,5 @@
 import type { App } from "./app"
+import { deleteSelected } from "./ui/toast"
 
 /** The keyboard's commands on the canvas: placing, naming, moving between and linking nodes, undo. */
 
@@ -19,12 +20,12 @@ export function keyCommand(app: App, ev: KeyboardEvent, host: KeyHost): boolean 
 	const one =
 		app.selNodes.size === 1 && !app.selLinks.size ? (app.selNodes.values().next().value as number) : -1
 	const printable = ev.key.length === 1 && ev.key !== " " && !mod && !ev.altKey
-	if (k === "n" && printable) {
-		const i = host.place(...freeSpot(app)) // always a new node, even with an untitled one selected
-		if (i >= 0) host.name(i)
-	} else if (one >= 0 && printable && !app.g.title[one]) {
-		reveal(app, host.w, host.h, one) // typing on an untitled node names it
+	if (one >= 0 && printable && !app.g.title[one]) {
+		reveal(app, host.w, host.h, one) // typing on an untitled node names it, even a name starting with N
 		host.name(one, ev.key)
+	} else if (k === "n" && printable) {
+		const i = host.place(...freeSpot(app))
+		if (i >= 0) host.name(i)
 	} else if (one >= 0 && ev.key === "F2") {
 		reveal(app, host.w, host.h, one) // rename in place
 		host.name(one)
@@ -35,7 +36,7 @@ export function keyCommand(app: App, ev: KeyboardEvent, host: KeyHost): boolean 
 		const all: number[] = []
 		for (let i = 0; i < app.g.nodeEnd; i++) if (app.g.alive(i)) all.push(i)
 		app.select(all)
-	} else if ((k === "delete" || k === "backspace") && !app.dragging) app.deleteSelection()
+	} else if ((k === "delete" || k === "backspace") && !app.dragging) deleteSelected(app)
 	else if (k === "home") app.showAll(host.w, host.h)
 	else if (k.startsWith("arrow") && !mod) step(app, host.w, host.h, k.slice(5) as Dir, ev.shiftKey)
 	else if (k === "l" && !mod && !ev.altKey && app.selNodes.size > 1) {

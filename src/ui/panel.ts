@@ -3,6 +3,7 @@ import { LINK_NAMES, Link } from "../core/graph"
 import { COLOR_NAMES, type Palette } from "../view/theme"
 import { h, iconButton } from "./dom"
 import { FLIP, LINK_GLYPHS, NOTES, TRASH } from "./icons"
+import { deleteSelected } from "./toast"
 
 const plural = (n: number, word: string) => (n ? `${n} ${word}${n > 1 ? "s" : ""}` : "")
 
@@ -71,7 +72,7 @@ export function renderPanel(el: HTMLElement, app: App, pal: Palette, openNotes: 
 	if (N.size === 1)
 		parts.push(iconButton(NOTES, "Notes", openNotes, { class: "tool sq", title: "Notes (Enter)" }))
 	parts.push(
-		iconButton(TRASH, "Delete", () => app.deleteSelection(), {
+		iconButton(TRASH, "Delete", () => deleteSelected(app), {
 			class: "tool danger sq",
 			title: "Delete (Del)",
 		}),

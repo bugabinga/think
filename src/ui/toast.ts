@@ -1,3 +1,4 @@
+import type { App } from "../app"
 import { $, h } from "./dom"
 
 let timer = 0
@@ -33,4 +34,24 @@ export function toast(
 	el.classList.add("show")
 	if (ms) timer = window.setTimeout(hide, ms)
 	return hide // hides this message, if no other has replaced it
+}
+
+const count = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`
+
+/** Says what a change took away, with a way back: deletes and cuts, however they were made. */
+export function undoable(app: App, nodes: number, links: number) {
+	if (!nodes && !links) return
+	toast(
+		nodes ? `Deleted ${count(nodes, "idea")}` : `Cut ${count(links, "link")}`,
+		[["Undo", () => app.undo()]],
+		5000,
+	)
+}
+
+/** Deletes the selection, saying so. `record` false: the gesture already recorded undo history. */
+export function deleteSelected(app: App, record = true) {
+	const nodes = app.selNodes.size
+	const links = app.selLinks.size
+	app.deleteSelection(record)
+	undoable(app, nodes, links)
 }
