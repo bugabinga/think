@@ -12,8 +12,8 @@ export interface Doc {
 }
 /** id, x, y, colour, flags (user colour / linked), title, icon, note. Trailing empty strings are omitted. */
 export type NodeRec = [number, number, number, number, number, string?, string?, string?]
-/** source, target, type */
-export type LinkRec = [number, number, Link]
+/** source, target, type, optional label */
+export type LinkRec = [number, number, Link, string?]
 export interface View {
 	x: number
 	y: number
@@ -48,7 +48,13 @@ export function toDoc(g: Graph, view?: View, links?: LinkRec[]): Doc {
 	}
 	if (!links) {
 		links = []
-		for (let e = 0; e < g.linkEnd; e++) if (g.linkAlive[e]) links.push([g.a[e], g.b[e], g.type[e] as Link])
+		for (let e = 0; e < g.linkEnd; e++) {
+			if (!g.linkAlive[e]) continue
+			const row: LinkRec = [g.a[e], g.b[e], g.type[e] as Link]
+			const label = g.linkLabels.get(e)
+			if (label) row[3] = label
+			links.push(row)
+		}
 	}
 	return view ? { v: 1, nodes, links, view: { ...view } } : { v: 1, nodes, links }
 }
@@ -66,7 +72,10 @@ export function load(g: Graph, doc: Doc) {
 		g.icon[id] = icon ?? ""
 		g.note[id] = note ?? ""
 	}
-	for (const [a, b, t] of doc.links) if (g.alive(a) && g.alive(b)) g.addLink(a, b, t)
+	for (const [a, b, t, label] of doc.links) {
+		const e = g.addLink(a, b, t)
+		if (e >= 0 && label) g.linkLabels.set(e, label)
+	}
 }
 
 const isInt = (v: unknown, lo: number, hi: number): v is number =>
@@ -94,7 +103,7 @@ export function parseDoc(input: unknown): Doc | null {
 		top = Math.max(top, id)
 	}
 	for (const r of d.links as unknown[]) {
-		if (!Array.isArray(r) || r.length !== 3) return null
+		if (!Array.isArray(r) || r.length < 3 || r.length > 4 || !isStr(r[3], LIMITS.title)) return null
 		const [a, b, t] = r
 		if (!ids.has(a) || !ids.has(b) || a === b || !isInt(t, 0, LINK_NAMES.length)) return null
 	}
@@ -131,7 +140,7 @@ export function parseDoc(input: unknown): Doc | null {
 			to.set(row[0], free)
 			row[0] = free++
 		}
-		doc.links = doc.links.map(([a, b, t]) => [to.get(a) ?? a, to.get(b) ?? b, t])
+		doc.links = doc.links.map(([a, b, t, ...label]) => [to.get(a) ?? a, to.get(b) ?? b, t, ...label])
 	}
 	if (d.view) {
 		const { x, y, z } = d.view as View

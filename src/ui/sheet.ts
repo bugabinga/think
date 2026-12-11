@@ -25,6 +25,7 @@ const ink = () => getComputedStyle(document.body).color
 export class Sheet {
 	open = false
 	private node = -1
+	private link = -1
 	private editing = false
 	private lastIcon = ""
 	private lastNote = ""
@@ -107,7 +108,7 @@ export class Sheet {
 	close() {
 		if (!this.open) return
 		this.open = false
-		this.node = -1
+		this.node = this.link = -1
 		this.editing = this.picking = false
 		this.el.hidden = true
 		if (this.el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur()
@@ -118,6 +119,25 @@ export class Sheet {
 	sync() {
 		if (!this.open) return
 		const { selNodes, selLinks, g } = this.app
+		const e = selLinks.values().next().value
+		if (!selNodes.size && selLinks.size === 1 && e !== undefined && g.linkAlive[e]) {
+			this.el.hidden = false
+			if (this.link !== e) {
+				this.node = -1
+				this.link = e
+				this.editing = this.picking = false
+				const field = this.titleField("Link label", g.linkLabels.get(e) ?? "", (text) =>
+					this.app.setLinkLabel(e, text),
+				)
+				this.el.setAttribute("aria-label", "Link")
+				this.el.replaceChildren(h("header", {}, field), this.closeButton())
+			} else {
+				const field = this.el.querySelector<HTMLInputElement>(".title")
+				if (field && field !== document.activeElement) field.value = g.linkLabels.get(e) ?? ""
+			}
+			return
+		}
+		this.link = -1
 		const i = selNodes.values().next().value
 		if (i === undefined || selNodes.size !== 1 || selLinks.size || !g.alive(i)) return this.close()
 		this.el.hidden = false
@@ -133,27 +153,40 @@ export class Sheet {
 		if (title && document.activeElement !== title && title.value !== g.title[i]) title.value = g.title[i]
 	}
 
-	private build() {
-		const i = this.node
-		const { app } = this
-		const g = app.g
-		const title = h("input", {
+	private titleField(label: string, value: string, update: (value: string) => void) {
+		return h("input", {
 			class: "title",
-			value: g.title[i],
-			placeholder: "Title",
+			value,
+			placeholder: label,
 			maxlength: LIMITS.title,
-			"aria-label": "Title",
+			"aria-label": label,
 			spellcheck: "false",
-			oninput: (e) => {
-				const radius = g.radius(i)
-				app.setTitle(i, (e.target as HTMLInputElement).value)
-				if (g.radius(i) > radius) this.onShow(i, this.el.getBoundingClientRect(), true)
-			},
-			onblur: () => app.seal(),
+			oninput: (e) => update((e.target as HTMLInputElement).value),
+			onblur: () => this.app.seal(),
 			onkeydown: (e) => {
 				const k = e as KeyboardEvent
 				if (k.key === "Enter" && !k.isComposing) (e.target as HTMLInputElement).blur()
 			},
+		})
+	}
+
+	private closeButton() {
+		return h(
+			"button",
+			{ class: "icon-btn close", title: "Close (Esc)", "aria-label": "Close", onclick: () => this.close() },
+			svg(CLOSE),
+		)
+	}
+
+	private build() {
+		const i = this.node
+		const { app } = this
+		const g = app.g
+		this.el.setAttribute("aria-label", "Node")
+		const title = this.titleField("Title", g.title[i], (text) => {
+			const radius = g.radius(i)
+			app.setTitle(i, text)
+			if (g.radius(i) > radius) this.onShow(i, this.el.getBoundingClientRect(), true)
 		})
 		const iconBtn = h("button", {
 			class: "icon-btn",
@@ -166,13 +199,6 @@ export class Sheet {
 			},
 		})
 		iconBtn.append(g.icon[i] ? iconCanvas(g.icon[i], ink()) : svg(SMILE))
-		const close = h("button", {
-			class: "icon-btn close",
-			title: "Close (Esc)",
-			"aria-label": "Close",
-			onclick: () => this.close(),
-		})
-		close.append(svg(CLOSE))
 		const had = this.el.contains(document.activeElement) // a rebuild must not drop focus to the canvas
 		const body = h("div", { class: "body" })
 		// the notes fill the body: a click anywhere in it, around them too, edits them
@@ -183,7 +209,7 @@ export class Sheet {
 			h("header", {}, iconBtn, title),
 			...(this.picking ? [this.picker()] : []),
 			body,
-			close, // drawn in the header's corner, reached after the notes
+			this.closeButton(), // drawn in the header's corner, reached after the notes
 		)
 		if (had && !this.picking) iconBtn.focus() // an icon picked, or the picker closed: back where it opened
 		this.note(body)

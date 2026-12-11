@@ -502,6 +502,10 @@ svg {
 		touch-action: none; /* pulled down, it closes the sheet */
 	}
 }
+.sheet[aria-label="Link"] {
+	height: fit-content;
+	min-height: 0;
+}
 .sheet header {
 	display: flex;
 	align-items: center;

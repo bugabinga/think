@@ -512,6 +512,23 @@ export class Renderer {
 			if (g.type[e] === Link.Depends && (app.selLinks.has(e) || e === app.hoverLink)) animating = true
 		}
 
+		if (z > 0.3 && g.linkLabels.size) {
+			ctx.font = FONT
+			ctx.textAlign = "center"
+			ctx.textBaseline = "middle"
+			ctx.lineWidth = 3
+			ctx.strokeStyle = pal.dark ? pal.inkOnLight : pal.ink
+			ctx.fillStyle = pal.dark ? pal.ink : pal.inkOnLight
+			for (const [e, label] of g.linkLabels) {
+				const x = (g.x[g.a[e]] + g.x[g.b[e]]) / 2
+				const y = (g.y[g.a[e]] + g.y[g.b[e]]) / 2
+				if (x < L || x > R || y < T || y > B) continue
+				const { text } = this.farLabel(label)
+				ctx.strokeText(text, x, y - 10)
+				ctx.fillText(text, x, y - 10)
+			}
+		}
+
 		// ghost preview of the links a drop would make
 		if (app.candidate >= 0) {
 			animating = true

@@ -47,6 +47,7 @@ export class Graph {
 	note: string[] = []
 
 	linkEnd = 0
+	readonly linkLabels = new Map<number, string>()
 	a!: Int32Array
 	b!: Int32Array
 	type!: Uint8Array
@@ -194,6 +195,7 @@ export class Graph {
 	removeLink(e: number) {
 		if (!this.linkAlive[e]) return
 		this.linkAlive[e] = 0
+		this.linkLabels.delete(e)
 		this.incident[this.a[e]]?.delete(this.b[e])
 		this.incident[this.b[e]]?.delete(this.a[e])
 		for (const i of [this.a[e], this.b[e]]) if (--this.degree[i] === 0) this.vx[i] = this.vy[i] = 0
@@ -217,6 +219,7 @@ export class Graph {
 	clear() {
 		this.flags.fill(0)
 		this.linkAlive.fill(0)
+		this.linkLabels.clear()
 		this.degree.fill(0)
 		this.incident = []
 		this.freeNodes = []

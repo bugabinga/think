@@ -36,6 +36,38 @@ test("link types and direction are set in the toolbar, with one undo step each",
 	expect((await state(page)).links).toEqual([[b, a, 0]])
 })
 
+test("a link label can be edited in the panel, reloaded and cleared", async ({ page }) => {
+	await page.evaluate(() => {
+		const { app } = window.think
+		app.replace({
+			v: 1,
+			nodes: [
+				[0, -160, 0, 0, 0],
+				[1, 160, 0, 0, 0],
+			],
+			links: [[0, 1, 2]],
+		})
+		app.emit()
+	})
+	const center = await at(page, 0)
+	await page.mouse.click(center.x + 160, center.y)
+	await page.getByRole("button", { name: "Edit link label" }).click()
+	const field = page.getByRole("textbox", { name: "Link label" })
+	await field.fill("publishes to")
+	await field.press("Escape")
+	await saved(page)
+	await page.reload()
+	await ready(page)
+	await page.mouse.click(center.x + 160, center.y)
+	await page.keyboard.press("F2")
+	await expect(field).toHaveValue("publishes to")
+	await field.fill("")
+	await field.press("Escape")
+	expect(await page.evaluate(() => window.think.app.doc().links)).toEqual([[0, 1, 2]])
+	await page.locator("#undo").click()
+	expect(await page.evaluate(() => window.think.app.doc().links)).toEqual([[0, 1, 2, "publishes to"]])
+})
+
 test("the sheet edits title, icon and notes; titles have room inside the circle", async ({ page }) => {
 	const [a] = await place(page, [[500, 400]])
 	await page.keyboard.press("Enter") // opens it

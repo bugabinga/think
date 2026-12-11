@@ -29,6 +29,7 @@ architectures, relations and concepts to others.
 
 - Linked ideas attract; unlinked ones stay where I put them.
 - Nothing clumps; lines and ideas keep clear of each other. The picture untangles on its own.
+- Any relation may have a plain-text label, edited in the panel and shown beside the link.
 - Each kind of relation moves things in its own way and looks its own way:
   - **group**: close, shown as a soft shared cloud
   - **depends**: directed

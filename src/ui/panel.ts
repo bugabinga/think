@@ -19,7 +19,7 @@ const shown = new WeakMap<HTMLElement, string>()
  * The floating toolbar for the selection: colour, link type, direction, notes, delete. Rebuilt only
  * when what it shows changes, keeping keyboard focus on the same control.
  */
-export function renderPanel(el: HTMLElement, app: App, pal: Palette, openNotes: () => void) {
+export function renderPanel(el: HTMLElement, app: App, pal: Palette, openSheet: () => void) {
 	const { g, selNodes: N, selLinks: E } = app
 	const show = (N.size > 0 || E.size > 0) && !app.dragging
 	el.classList.toggle("show", show)
@@ -86,8 +86,10 @@ export function renderPanel(el: HTMLElement, app: App, pal: Palette, openNotes: 
 		parts.push(h("span", { class: "row" }, ...types))
 		if (depends) parts.push(iconButton(FLIP, "Flip direction", () => app.flip()))
 	}
-	if (N.size === 1)
-		parts.push(iconButton(NOTES, "Notes", openNotes, { class: "tool sq", title: "Notes (Enter)" }))
+	if (N.size + E.size === 1) {
+		const action = E.size ? "Edit link label" : "Notes"
+		parts.push(iconButton(NOTES, action, openSheet, { class: "tool sq", title: `${action} (Enter)` }))
+	}
 	parts.push(
 		iconButton(TRASH, "Delete", () => deleteSelected(app), {
 			class: "tool danger sq",

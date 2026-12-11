@@ -373,6 +373,16 @@ export class App {
 		this.emit(true, resized ? "geometry" : "overlay")
 	}
 
+	setLinkLabel(e: number, text: string) {
+		const label = clip(text.trim(), LIMITS.title).trimEnd()
+		if (!this.g.linkAlive[e] || label === (this.g.linkLabels.get(e) ?? "")) return
+		this.commit(`link-label:${e}`)
+		if (label) this.g.linkLabels.set(e, label)
+		else this.g.linkLabels.delete(e)
+		this.#links = undefined // history rows include labels; physics and line geometry do not
+		this.emit(true, "overlay")
+	}
+
 	setNote(i: number, note: string) {
 		const n = clip(note, LIMITS.note)
 		if (this.g.note[i] === n) return

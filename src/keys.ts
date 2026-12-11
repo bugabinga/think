@@ -15,7 +15,7 @@ export interface KeyHost {
 export function keyCommand(app: App, ev: KeyboardEvent, host: KeyHost): boolean {
 	const k = ev.key.toLowerCase()
 	const mod = ev.metaKey || ev.ctrlKey
-	const one = app.selNodes.size === 1 && !app.selLinks.size
+	const one = app.selNodes.size + app.selLinks.size === 1
 	if (k === "n" && !mod && !ev.altKey) host.place(...freeSpot(app))
 	else if (one && (ev.key === "Enter" || ev.key === "F2")) host.open()
 	else if ((mod && k === "f") || (k === "/" && !mod)) host.find()

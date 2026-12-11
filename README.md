@@ -22,6 +22,7 @@ An idea needs no name.
 Set a title, an icon or Markdown notes in the editing panel.
 An icon takes the place of the title on the canvas; removing it reveals the title again.
 Choose colours and link types in the selection toolbar.
+Select a single link and press Enter or choose **Edit link label** to name the relation; clear the field to remove its label.
 Group links form a cloud; Depends links have direction, Loose links pull weakly over distance, and Opposes links push apart.
 
 Press **N** to place an idea, use the arrows to select another, Shift+arrows to extend the selection, and **L** to link to the last selected idea.
