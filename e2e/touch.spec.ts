@@ -69,6 +69,10 @@ test("touch targets are at least 44 px tall: toolbar and message actions", async
 	for (const b of await page.locator("#panel .tool").all())
 		expect(((await b.boundingBox()) as { height: number }).height).toBeGreaterThanOrEqual(44)
 	await page.locator("#panel .danger").tap()
+	for (const b of await page.locator(".corner button:visible").all()) {
+		const r = (await b.boundingBox()) as { width: number; height: number }
+		expect(Math.min(r.width, r.height)).toBeGreaterThanOrEqual(44)
+	}
 	const act = page.locator("#toast .act")
 	await expect(act).toBeVisible()
 	expect(((await act.boundingBox()) as { height: number }).height).toBeGreaterThanOrEqual(44)

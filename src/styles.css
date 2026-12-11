@@ -434,9 +434,14 @@ svg {
 	.card .keys {
 		display: none;
 	}
-	/* fingers need 44 px: the toolbar grows taller (its row has no width to spare) */
+	/* fingers need 44 px: the toolbar grows taller (its row has no width to spare), buttons grow */
 	.tool,
 	.swatch {
+		height: 44px;
+	}
+	.corner button,
+	#help-close {
+		width: 44px;
 		height: 44px;
 	}
 
@@ -682,6 +687,10 @@ svg {
 	font-weight: 600;
 }
 @media (pointer: coarse) {
+	.sheet .icon-btn {
+		width: 44px;
+		height: 44px;
+	}
 	.act {
 		min-height: 44px; /* reaching into the toast's padding, so the toast stays its size */
 		margin: -8px -8px -8px 6px;

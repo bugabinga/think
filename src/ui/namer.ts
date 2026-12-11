@@ -47,9 +47,7 @@ export class Namer {
 		document.body.append(this.el)
 		this.el.addEventListener("input", () => {
 			app.setTitle(this.node, this.el.value)
-			// a name growing past the screen's edge brings the view along: the node, not its whole group
-			app.follow = this.node
-			app.followAlone = true
+			this.follow()
 		})
 		this.el.addEventListener("keydown", (e) => {
 			if (e.isComposing) return // Enter or Escape there belongs to the input method
@@ -91,6 +89,13 @@ export class Namer {
 		this.place()
 		this.el.focus()
 		if (text === undefined) this.el.select() // a rename: typing replaces the name, arrows keep it
+	}
+
+	/** A name growing past the screen's edge brings the view along: the node, not its whole group. */
+	private follow() {
+		this.app.follow = this.node
+		this.app.followAlone = true
+		this.app.wake([this.node]) // the view follows while the frame loop runs
 	}
 
 	private close() {

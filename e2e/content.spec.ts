@@ -330,3 +330,21 @@ test("messages keep clear of the open sheet on a wide, short screen", async ({ p
 	expect(toast.x + toast.width).toBeLessThanOrEqual(sheet.x)
 	expect(toast.y).toBeGreaterThanOrEqual(redo.y + redo.height) // and clear of the corner buttons
 })
+
+test("renaming a node at the screen's edge, zoomed in, brings it into view", async ({ page }) => {
+	await page.mouse.click(600, 400)
+	await page.keyboard.type("Edge case")
+	await page.keyboard.press("Enter")
+	await page.evaluate(() => {
+		const { app } = window.think
+		const i = app.g.nodeEnd - 1
+		app.view.z = 4
+		app.view.x = app.g.x[i] + 480 / 4 // the node's centre 120 px from the left edge: its label past it
+		app.view.y = app.g.y[i]
+		app.moved()
+	})
+	await page.keyboard.press("F2")
+	await expect
+		.poll(async () => ((await page.locator(".namer").boundingBox()) as { x: number }).x)
+		.toBeGreaterThanOrEqual(0)
+})

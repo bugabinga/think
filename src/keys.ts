@@ -93,11 +93,11 @@ export function step(app: App, w: number, h: number, dir: Dir, extend = false) {
 	reveal(app, w, h, best)
 }
 
-/** Brings node `i` into a `w`×`h` view, clear of its edges, if it is not there yet. */
+/** Brings node `i` into a `w`×`h` view, all of it clear of its edges, if it is not there yet. */
 export function reveal(app: App, w: number, h: number, i: number) {
 	const { g, view } = app
-	const mx = (w / 2 - 80) / view.z
-	const my = (h / 2 - 100) / view.z
+	const mx = (w / 2 - 40) / view.z - g.hw[i]
+	const my = (h / 2 - 64) / view.z - g.hh[i]
 	if (Math.abs(g.x[i] - view.x) > mx || Math.abs(g.y[i] - view.y) > my) {
 		view.x = g.x[i]
 		view.y = g.y[i]
