@@ -1,10 +1,10 @@
-import { mkdtempSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import { defineConfig, devices } from "@playwright/test"
 
 /** End-to-end tests run against the production server binary: `mise run e2e` builds it first. */
-const port = 4791
+const port = Number(process.env.E2E_PORT ?? 4791)
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("E2E_PORT must be 1..65535")
+const addr = `127.0.0.1:${port}`
+const baseURL = `http://${addr}`
 export default defineConfig({
 	testDir: "e2e",
 	outputDir: "build/test-results", // all output under build/
@@ -13,7 +13,7 @@ export default defineConfig({
 	forbidOnly: true,
 	reporter: [["list"]],
 	use: {
-		baseURL: `http://127.0.0.1:${port}`,
+		baseURL,
 		trace: "off",
 		launchOptions: { executablePath: process.env.CHROMIUM || undefined },
 	},
@@ -26,9 +26,17 @@ export default defineConfig({
 		{ name: "phone", use: { ...devices["Pixel 7"] }, testMatch: /touch/ },
 	],
 	webServer: {
-		command: process.env.E2E_SERVER ?? `build/think`,
-		env: { THINK_ADDR: `127.0.0.1:${port}`, THINK_DATA: mkdtempSync(join(tmpdir(), "think-e2e-")) },
-		url: `http://127.0.0.1:${port}`,
+		// Only the server process owns temporary data, not config readers or workers.
+		command: `
+			dir=$(mktemp -d "\${TMPDIR:-/tmp}/think-e2e-XXXXXX") || exit 1
+			trap 'rm -rf "$dir"' EXIT
+			trap 'exit 143' TERM
+			export THINK_DATA="$dir"
+			${process.env.E2E_SERVER ?? "build/think"}
+		`,
+		gracefulShutdown: { signal: "SIGTERM", timeout: 12_000 },
+		env: { THINK_ADDR: addr },
+		url: baseURL,
 		reuseExistingServer: false,
 	},
 })

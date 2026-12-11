@@ -34,9 +34,10 @@ run = "vitest run"
 [tasks.build-web]
 description = "Build the web app into server/dist"
 depends = ["install"]
-run = ["vite build", "touch server/dist/.keep"]
-sources = ["index.html", "src/**/*", "public/**/*", "vite.config.ts", "package-lock.json"]
-outputs = ["server/dist/index.html"]
+run = ["vite build", "mkdir -p build && touch build/web.stamp"]
+# Track the generated file set too: losing one lazy chunk must invalidate the build.
+sources = ["index.html", "src/**/*", "public/**/*", "vite.config.ts", "tsconfig.json", "package.json", "package-lock.json", "mise.toml", "server/dist/**/*"]
+outputs = ["build/web.stamp", "server/dist/index.html"]
 
 [tasks.e2e]
 description = "End-to-end tests in Chromium against the production server"
@@ -47,6 +48,7 @@ run = "playwright test"
 description = "Build the server binary with the web app embedded: build/think"
 depends = ["build-web"]
 dir = "server"
+env = { CGO_ENABLED = "0" }
 run = "go build -trimpath -ldflags='-s -w' -o ../build/think ."
 
 [tasks.serve]
@@ -55,13 +57,14 @@ depends = ["build"]
 run = "THINK_DATA=build/data build/think"
 
 [tasks.image]
-description = "Build the OCI image think:latest (set CONTAINER=podman to use podman)"
+description = "Build the container image (IMAGE_TAG defaults to think:latest; CONTAINER defaults to docker)"
 depends = ["build-web"]
-env = { CGO_ENABLED = "0", GOOS = "linux" }
+# Podman's default OCI format discards Dockerfile HEALTHCHECK.
+env = { CGO_ENABLED = "0", GOOS = "linux", BUILDAH_FORMAT = "docker" }
 run = [
   "cd server && go build -trimpath -ldflags='-s -w' -o ../build/linux/think .",
   "rm -rf build/image && mkdir -p build/image/data", # an empty volume: never local shares
-  "${CONTAINER:-docker} build --tag think:latest .",
+  '${CONTAINER:-docker} build --tag "${IMAGE_TAG:-think:latest}" .',
 ]
 
 [tasks.check]

@@ -40,7 +40,9 @@ import (
 	"time"
 )
 
-//go:embed all:dist
+// Require Vite's entry page and bundled JavaScript even for a direct go build.
+//
+//go:embed all:dist dist/index.html dist/assets/*.js
 var dist embed.FS
 
 func main() {
@@ -154,8 +156,13 @@ func newHandler(web fs.FS, s *store, lim *limiter) http.Handler {
 	})
 	mux.HandleFunc("GET /api/shares/{id}", func(w http.ResponseWriter, r *http.Request) {
 		b, err := s.get(r.PathValue("id"))
-		if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
 			http.NotFound(w, r)
+			return
+		}
+		if err != nil {
+			slog.Error("read share", "err", err)
+			http.Error(w, "cannot read snapshot", http.StatusInternalServerError)
 			return
 		}
 		w.Header().Set("Content-Type", "application/octet-stream")
@@ -393,6 +400,42 @@ func compressible(ctype string) bool {
 		strings.Contains(ctype, "json") || strings.Contains(ctype, "svg")
 }
 
+// Choose between the two available codings. Explicit weights override the wildcard;
+// identity is an acceptable fallback unless the client explicitly excludes it.
+func encoding(fields []string, compressed bool) (gzip, acceptable bool) {
+	gz, identity, wildcard := -1.0, -1.0, -1.0
+	for _, field := range fields {
+		for item := range strings.SplitSeq(field, ",") {
+			coding, params, err := mime.ParseMediaType(strings.TrimSpace(item))
+			if err != nil {
+				continue
+			}
+			q := 1.0
+			if raw, ok := params["q"]; ok {
+				q, err = strconv.ParseFloat(raw, 64)
+				if err != nil || !(q >= 0 && q <= 1) {
+					continue
+				}
+			}
+			switch coding {
+			case "gzip":
+				gz = q
+			case "identity":
+				identity = q
+			case "*":
+				wildcard = q
+			}
+		}
+	}
+	if gz < 0 {
+		gz = wildcard
+	}
+	if compressed && gz > 0 && gz >= identity {
+		return true, true
+	}
+	return false, identity > 0 || (identity < 0 && wildcard != 0)
+}
+
 func (s *static) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
 	a, ok := s.files[p]
@@ -408,7 +451,11 @@ func (s *static) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Type", a.ctype)
 	h.Set("Vary", "Accept-Encoding")
 	etag, body := a.etag, a.body
-	gz := a.gz != nil && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip")
+	gz, ok := encoding(r.Header.Values("Accept-Encoding"), a.gz != nil)
+	if !ok {
+		w.WriteHeader(http.StatusNotAcceptable)
+		return
+	}
 	if gz { // another representation: another tag
 		etag, body = strings.TrimSuffix(etag, `"`)+`-gz"`, a.gz
 	}

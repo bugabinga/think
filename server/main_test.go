@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -103,6 +105,23 @@ func TestShareRejects(t *testing.T) {
 	}
 }
 
+func TestShareReadFailureIsNotMissing(t *testing.T) {
+	s, err := openStore(t.TempDir(), 1024, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "AAAAAAAAAAAAAAAA"
+	// Reading a directory fails even when the tests run as root.
+	if err := os.Mkdir(filepath.Join(s.dir, id), 0700); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	newHandler(fstest.MapFS{}, s, newLimiter(1, time.Minute, "")).ServeHTTP(w, httptest.NewRequest("GET", "/api/shares/"+id, nil))
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("unreadable snapshot: got %d, want 500", w.Code)
+	}
+}
+
 func TestShareRateLimit(t *testing.T) {
 	ts := server(t, 1024, 2)
 	codes := []int{}
@@ -144,6 +163,21 @@ func TestStatic(t *testing.T) {
 	}
 	if res, _ = do(t, "GET", ts.URL+"/assets/app.js", nil, "If-None-Match", tag); res.StatusCode != 200 {
 		t.Fatalf("the gzip tag names no plain body: %d", res.StatusCode)
+	}
+	for _, c := range []struct {
+		accept string
+		status int
+		coding string
+	}{
+		{"gzip;q=0", 200, ""},
+		{"gzip;q=0.1, identity;q=1", 200, ""},
+		{"identity;q=0, *;q=1", 200, "gzip"},
+		{"*;q=0", 406, ""},
+	} {
+		res, _ := do(t, "GET", ts.URL+"/assets/app.js", nil, "Accept-Encoding", c.accept)
+		if res.StatusCode != c.status || res.Header.Get("Content-Encoding") != c.coding {
+			t.Errorf("Accept-Encoding %q: got %d %q, want %d %q", c.accept, res.StatusCode, res.Header.Get("Content-Encoding"), c.status, c.coding)
+		}
 	}
 	if res, _ := do(t, "GET", ts.URL+"/assets/missing.js", nil); res.StatusCode != 404 {
 		t.Fatalf("missing asset: %d", res.StatusCode)
