@@ -343,7 +343,7 @@ export class Simulation {
 						const touch = ri + rad[j] + 18
 						if (d < ri + rad[j] && cold[j] > cold[i]) cold[j] = cold[i] // a frozen node bumped into thaws
 						if (d < touch) {
-							f += 70 * (touch - d)
+							f += 70 * (touch - d) + (d < ri + rad[j] ? 400 * (ri + rad[j] - d) : 0) // overlapping: hard
 							// crowded on one exact axis, every force acts along it: a sideways nudge breaks the
 							// symmetry, and stops as soon as the pair leaves the axis
 							if (Math.abs(dx) < 0.01 * d || Math.abs(dy) < 0.01 * d) {
