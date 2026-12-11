@@ -137,6 +137,11 @@ svg {
 		opacity 0.4s,
 		visibility 0s 0.4s;
 }
+.hint img {
+	display: block;
+	margin: 0 auto 10px;
+	opacity: 0.78;
+}
 .hint.show {
 	opacity: 1;
 	visibility: visible;

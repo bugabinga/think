@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/swing-dark.png">
+  <img src="docs/brand/swing-light.png" alt="" width="108" height="58">
+</picture>
+
 # think
 
 A canvas for drawing ideas and their relations, with or without words.
@@ -58,6 +63,13 @@ Install [mise](https://mise.jdx.dev), then run `mise install` for the Node and G
 
 Set `CHROMIUM` to a Chromium executable if Playwright’s browser is not installed; set `E2E_PORT` to run against a different local port.
 A canvas holds up to 10,000 ideas and 40,000 links; these are document limits, not responsiveness targets.
+
+### Brand assets
+
+The empty canvas uses [Swing](design/think-swing.svg) directly.
+Edit that SVG, then run `mise run brand` to regenerate the settled favicon, light and dark README marks, and [GitHub social preview](docs/brand/social-preview.png).
+The generator uses the same Chromium setup as the browser tests and the app’s bundled Space Grotesk font.
+To publish the 1280 × 640 PNG on GitHub, upload it under repository **Settings → General → Social preview**.
 
 ## Host
 

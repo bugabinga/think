@@ -31,12 +31,17 @@ description = "Unit tests"
 depends = ["install"]
 run = "vitest run"
 
+[tasks.brand]
+description = "Render the settled favicon, README marks and GitHub social preview from Swing"
+depends = ["install"]
+run = "node design/brand.mjs"
+
 [tasks.build-web]
 description = "Build the web app into server/dist"
 depends = ["install"]
 run = ["vite build", "mkdir -p build && touch build/web.stamp"]
 # Track the generated file set too: losing one lazy chunk must invalidate the build.
-sources = ["index.html", "src/**/*", "public/**/*", "vite.config.ts", "tsconfig.json", "package.json", "package-lock.json", "mise.toml", "server/dist/**/*"]
+sources = ["index.html", "design/think-swing.svg", "src/**/*", "public/**/*", "vite.config.ts", "tsconfig.json", "package.json", "package-lock.json", "mise.toml", "server/dist/**/*"]
 outputs = ["build/web.stamp", "server/dist/index.html"]
 
 [tasks.e2e]
