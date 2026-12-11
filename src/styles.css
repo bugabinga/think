@@ -175,6 +175,11 @@ svg {
 	text-align: center;
 	line-height: 1.6;
 }
+.hint img {
+	display: block;
+	margin: 0 auto 10px;
+	opacity: 0.78;
+}
 .hint.show {
 	opacity: 1;
 	visibility: visible;
