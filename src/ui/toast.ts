@@ -3,6 +3,7 @@ import { $, h } from "./dom"
 
 let timer = 0
 let shown = 0
+let hideShown: (() => void) | undefined
 
 /** A short message at the top, for `ms` (0: until an action is chosen). */
 export function toast(
@@ -14,6 +15,9 @@ export function toast(
 	clearTimeout(timer)
 	const id = ++shown
 	const hide = () => id === shown && el.classList.remove("show")
+	// Esc puts a message away (a question with it: no answer is Cancel); the key still does its other work
+	if (!hideShown) addEventListener("keydown", (e) => e.key === "Escape" && hideShown?.(), true)
+	hideShown = hide
 	el.replaceChildren(
 		typeof message === "string" ? h("span", {}, message) : message,
 		...actions.map(([label, f]) =>
@@ -44,11 +48,17 @@ export function undoable(app: App, nodes: number, links: number, cut = "Cut") {
 	// the step this undoes: once another is made or undone, Undo here would take back something else
 	const { history } = app
 	const step = `${history.pushes}:${history.depth}`
-	toast(
+	const now = () => step === `${history.pushes}:${history.depth}`
+	const hide = toast(
 		nodes ? `Deleted ${count(nodes, "node")}` : `${cut} ${count(links, "link")}`,
-		[["Undo", () => step === `${history.pushes}:${history.depth}` && app.undo()]],
+		[["Undo", () => now() && app.undo()]],
 		5000,
 	)
+	const off = app.listen(() => {
+		if (now()) return
+		hide() // undone, or built on: this Undo is not the way back any more
+		off()
+	})
 }
 
 /** Deletes the selection, saying so. `record` false: the gesture already recorded undo history. */

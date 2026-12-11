@@ -93,6 +93,7 @@ export class Namer {
 		if (i < 0) return
 		const app = this.app
 		if (this.cancelled) app.cancelTitle(i, this.mark)
+		else if (app.g.alive(i)) app.setTitle(i, app.g.title[i].trim()) // spaces around a name are typos
 		// the placement is still the last undo step: take it back, as if the click never happened
 		if (this.dropBlank && app.fresh === i && !app.g.title[i] && app.history.pushes === this.mark.pushes)
 			app.revert()

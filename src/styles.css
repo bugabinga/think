@@ -157,9 +157,9 @@ svg {
 	width: max-content; /* one row while it fits: centred by a 50% left, it would otherwise wrap at half width */
 	max-width: calc(100vw - 20px);
 }
-/* keep the toolbar clear of an open sheet on wide screens */
+/* keep the toolbar and messages clear of an open sheet on wide screens */
 @media (min-width: 641px) {
-	body:has(.sheet:not([hidden])) .panel {
+	body:has(.sheet:not([hidden])) :is(.panel, .messages) {
 		left: calc((100vw - min(400px, 100vw - 20px) - 10px) / 2);
 		max-width: calc(100vw - min(400px, 100vw - 20px) - 30px);
 	}
@@ -431,6 +431,12 @@ svg {
 	.card .keys {
 		display: none;
 	}
+	/* fingers need 44 px: the toolbar grows taller (its row has no width to spare) */
+	.tool,
+	.swatch {
+		height: 44px;
+	}
+
 	.t {
 		display: inline;
 	}
@@ -667,6 +673,13 @@ svg {
 	margin-left: 10px;
 	color: var(--acc);
 	font-weight: 600;
+}
+@media (pointer: coarse) {
+	.act {
+		min-height: 44px; /* reaching into the toast's padding, so the toast stays its size */
+		margin: -8px -8px -8px 6px;
+		padding: 0 12px;
+	}
 }
 
 /* icon picker */

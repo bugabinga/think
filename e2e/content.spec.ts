@@ -113,7 +113,12 @@ test("a share link opens the canvas without touching your own, until you keep it
 	// keep it: it replaces the own canvas and survives a reload
 	await page.goto(url)
 	await page.locator("#keep").click()
-	await page.getByRole("button", { name: "Replace mine" }).click() // yours had nodes: asked first
+	await expect(page.locator("#toast")).toContainText("replaces your own")
+	await page.keyboard.press("Escape") // yours had nodes: asked first, and Esc is no
+	await expect(page.locator("#toast")).not.toHaveClass(/show/)
+	await expect(page.locator("#banner")).toBeVisible()
+	await page.locator("#keep").click()
+	await page.getByRole("button", { name: "Replace mine" }).click()
 	await expect(page.locator("#banner")).toBeHidden()
 	await page.mouse.click(1000, 100)
 	await page.keyboard.press("Escape")
@@ -225,6 +230,10 @@ test("Escape takes a new node back; F2 renames; Ctrl+Z in a new node's name take
 	await page.keyboard.type("!")
 	await page.keyboard.press("Escape")
 	expect(await title()).toBe("Kept")
+	await page.keyboard.press("F2")
+	await page.keyboard.type(" Spaced ")
+	await page.keyboard.press("Enter")
+	expect(await title()).toBe("Spaced") // spaces around a name are dropped
 	// a new node and its first name are one step
 	await place(page, [[300, 600]])
 	await page.keyboard.type("Gone")
@@ -232,7 +241,7 @@ test("Escape takes a new node back; F2 renames; Ctrl+Z in a new node's name take
 	await page.keyboard.press("Control+z")
 	await expect(page.locator(".namer")).toBeHidden()
 	expect(await nodes()).toBe(1)
-	expect(await title()).toBe("Kept")
+	expect(await title()).toBe("Spaced")
 })
 
 test("clearing a name in a rename never deletes the node; Esc in the notes leaves the sheet open", async ({
@@ -280,4 +289,37 @@ test("when the clipboard refuses, the link is shown to copy by hand", async ({ p
 	})
 	await page.locator("#share").click()
 	await expect(page.locator("#toast .link")).toHaveValue(/#c=/)
+})
+
+test("a long name typed at the screen's edge brings the view along", async ({ page }) => {
+	await page.setViewportSize({ width: 600, height: 800 })
+	await page.mouse.click(590, 400)
+	await page.keyboard.type("A rather long name for a node at the very edge of a narrow window")
+	await page.keyboard.press("Enter")
+	await expect
+		.poll(() =>
+			page.evaluate(() => {
+				const { app, renderer } = window.think
+				const [, , x1] = app.g.bounds([app.g.nodeEnd - 1])
+				return (x1 - app.view.x) * app.view.z + renderer.w / 2
+			}),
+		)
+		.toBeLessThanOrEqual(600)
+})
+
+test("messages keep clear of the open sheet on a wide, short screen", async ({ page }) => {
+	await page.setViewportSize({ width: 844, height: 390 })
+	await page.mouse.click(300, 200)
+	await page.keyboard.type("Seen")
+	await page.keyboard.press("Enter")
+	await page.keyboard.press("Enter") // the sheet
+	await expect(page.locator("#sheet")).toBeVisible()
+	await page.evaluate(() => {
+		const t = document.getElementById("toast") as HTMLElement
+		t.textContent = "Two fingers pan. One finger cuts links."
+		t.classList.add("show")
+	})
+	const toast = (await page.locator("#toast").boundingBox()) as { x: number; width: number }
+	const sheet = (await page.locator("#sheet").boundingBox()) as { x: number }
+	expect(toast.x + toast.width).toBeLessThanOrEqual(sheet.x)
 })

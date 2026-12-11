@@ -56,3 +56,22 @@ test("touch: a tap on the selected node names it in place", async ({ page }) => 
 	expect(await page.evaluate(() => window.think.app.g.title[0])).toBe("Idea")
 	expect(errors).toEqual([])
 })
+
+test("touch targets are at least 44 px tall: toolbar and message actions", async ({ page }) => {
+	const errors = await open(page)
+	await page.touchscreen.tap(200, 300)
+	await page.touchscreen.tap(200, 500) // two nodes, linked: the link tools show
+	await page.evaluate(() => {
+		const app = (window as any).think.app
+		app.link([0], 1)
+		app.select([], [0])
+	})
+	for (const b of await page.locator("#panel .tool").all())
+		expect(((await b.boundingBox()) as { height: number }).height).toBeGreaterThanOrEqual(44)
+	await page.locator("#panel .danger").tap()
+	const act = page.locator("#toast .act")
+	await expect(act).toBeVisible()
+	expect(((await act.boundingBox()) as { height: number }).height).toBeGreaterThanOrEqual(44)
+	await page.screenshot({ path: "test-results/touch-targets.png" })
+	expect(errors).toEqual([])
+})

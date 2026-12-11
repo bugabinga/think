@@ -91,9 +91,10 @@ export class App {
 		})
 	}
 
-	/** Listeners run after every change: of content, selection or view. */
+	/** Listeners run after every change: of content, selection or view. Returns a way to stop listening. */
 	listen(f: () => void) {
 		this.listeners.add(f)
+		return () => this.listeners.delete(f)
 	}
 
 	/** Notifies listeners; `content` false for a change that needs no saving (selection, theme, a load). */
@@ -345,6 +346,7 @@ export class App {
 		this.commit(`title:${i}`)
 		this.g.title[i] = t
 		this.fit(i)
+		this.follow = i // a name growing past the screen's edge brings the view along
 		this.wake([i])
 		this.emit()
 	}
