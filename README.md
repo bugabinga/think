@@ -67,6 +67,7 @@ Toad deploys that revision by image digest, checks `/healthz`, and keeps shared 
 
 For a local gesture benchmark, `node bench/canvas.mjs <production-url> [comparison-url]` measures drag, cut and placement with real Chromium input on two seeded graph sizes.
 The reported interval ends at the next app frame, not display scanout.
+`node bench/fitted.mjs <production-url> [comparison-url]` measures frame cadence while panning the entire graph in view.
 
 ## Host elsewhere
 

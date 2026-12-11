@@ -280,6 +280,9 @@ export class Renderer {
 				for (const e of sel) this.segment(g.a[e], g.b[e])
 				ctx.stroke()
 				ctx.beginPath()
+				// Rasterizing one compound path of thousands of arrowheads stalls fitted views.
+				// Keep every triangle, its winding, and the ordering of cycle/highlight layers.
+				let arrows = 0
 				for (const e of sel) {
 					const a = g.a[e]
 					const b = g.b[e]
@@ -297,8 +300,13 @@ export class Renderer {
 					ctx.lineTo(tx - ux * h - uy * hw, ty - uy * h + ux * hw)
 					ctx.lineTo(tx - ux * h + uy * hw, ty - uy * h - ux * hw)
 					ctx.closePath()
+					if (++arrows === 128) {
+						ctx.fill()
+						ctx.beginPath()
+						arrows = 0
+					}
 				}
-				ctx.fill()
+				if (arrows) ctx.fill()
 			}
 			if (color) {
 				// flow: dashes travelling from source to target
