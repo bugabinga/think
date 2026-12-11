@@ -39,7 +39,7 @@ for (const [id, glyph] of [
 ] as const)
 	$(id).append(svg(glyph))
 
-/* finding by name: the matches are selected, and shown */
+/* finding: the matches are selected, and shown */
 const finder = new Finder(app, (nodes) => app.showAll(renderer.w, renderer.h, nodes))
 $("toast").before(finder.el)
 input.onFind = $("find-btn").onclick = () => finder.open()

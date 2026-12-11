@@ -2,7 +2,7 @@ import type { App } from "../app"
 import { h } from "./dom"
 
 /**
- * Finds nodes by name: what matches is selected as you type, and brought into view. Enter keeps that
+ * Finds nodes by name or note: what matches is selected as you type, and brought into view. Enter keeps that
  * selection, Escape goes back to the one before, view included.
  */
 export class Finder {
@@ -11,8 +11,8 @@ export class Finder {
 	private none = false
 	private readonly input = h("input", {
 		type: "search",
-		placeholder: "Find by name",
-		"aria-label": "Find by name",
+		placeholder: "Find",
+		"aria-label": "Find in names and notes",
 		spellcheck: "false",
 		autocomplete: "off",
 	})
@@ -53,7 +53,11 @@ export class Finder {
 		const found: number[] = []
 		if (q)
 			for (let i = 0; i < g.nodeEnd; i++)
-				if (g.alive(i) && g.title[i].toLocaleLowerCase().includes(q)) found.push(i)
+				if (
+					g.alive(i) &&
+					(g.title[i].toLocaleLowerCase().includes(q) || g.note[i].toLocaleLowerCase().includes(q))
+				)
+					found.push(i)
 		this.none = !!q && !found.length
 		this.count.textContent = !q ? "" : this.none ? "none" : `${found.length}`
 		if (!found.length) return this.back(true) // nothing found: back to what was selected, and where

@@ -810,7 +810,7 @@ svg {
 	outline-offset: 6px;
 	border-radius: 4px;
 }
-/* finding by name: a field above the messages */
+/* finding: a field above the messages */
 .find {
 	display: flex;
 	align-items: center;

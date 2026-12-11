@@ -519,21 +519,22 @@ test("the help card closes with its own button", async ({ page }) => {
 	await expect(page.locator("#help")).toBeHidden()
 })
 
-test("find by name selects the matches and shows them; Escape goes back", async ({ page }) => {
+test("find selects the matches in names and notes and shows them; Escape goes back", async ({ page }) => {
 	for (const t of ["Budget", "Plan", "Budget review"]) {
 		await page.keyboard.press("n")
 		await page.keyboard.type(t)
 		await page.keyboard.press("Enter")
 	}
+	await page.evaluate(() => window.think.app.setNote(1, "the budget is tight"))
 	const before = (await state(page)).sel
 	await page.keyboard.press("Control+f")
 	await expect(page.locator(".find input")).toBeFocused()
 	await page.keyboard.type("budg")
-	await expect(page.locator(".find .count")).toHaveText("2")
+	await expect(page.locator(".find .count")).toHaveText("3")
 	const titles = await page.evaluate(() =>
 		[...window.think.app.selNodes].map((i) => window.think.app.g.title[i]),
 	)
-	expect(titles.sort()).toEqual(["Budget", "Budget review"])
+	expect(titles.sort()).toEqual(["Budget", "Budget review", "Plan"])
 	await page.keyboard.press("Escape")
 	await expect(page.locator(".find")).toBeHidden()
 	expect((await state(page)).sel).toEqual(before)

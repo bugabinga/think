@@ -266,7 +266,7 @@ export class Input {
 		navigator.vibrate?.(12)
 	}
 
-	/** Opens finding by name. */
+	/** Opens finding. */
 	onFind = () => {}
 	onHelp = () => {}
 	/** Opens a node for editing: a double tap or click on it. */
