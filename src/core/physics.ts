@@ -25,8 +25,8 @@ const TAUT = 0.15
 const NEAR = 170
 const LINK_GAP = 22
 /** Cooling: after COOL_DELAY s without interaction, damping rises by up to COOL_DAMPING over COOL_TIME s. */
-const COOL_DELAY = 2
-const COOL_TIME = 8
+const COOL_DELAY = 1.5
+const COOL_TIME = 6
 const COOL_DAMPING = 12
 /** After this long without interaction the layout counts as settled, even if crowded nodes still creep. */
 const EXHAUST = 20
@@ -40,7 +40,7 @@ const HEAT = 240
  * How far out a node's `deg` neighbours of size `r` must sit to fit around it side by side: its links
  * hold them all at one distance, on one ring.
  */
-const ring = (deg: number, r: number) => (deg * (r + 10)) / Math.PI
+const ring = (deg: number, r: number) => (deg > 2 ? (deg * (r + 10)) / Math.PI : 0)
 
 /** A link this stretched (relative) between a warm and a frozen node thaws the frozen one: a drag pulls. */
 const THAW = 0.6
@@ -83,6 +83,7 @@ export class Simulation {
 	private stepCount = 0
 	/** Seconds since the last interaction. */
 	private idle = 0
+	private was = new Float64Array(0)
 	/** Some node was warm at the last step: with none, a step has nothing to move and costs nothing. */
 	private anyWarm = true
 	private seed = 1
@@ -136,6 +137,23 @@ export class Simulation {
 	/** Settled for good: long enough without interaction that any remaining motion is a slow creep. */
 	get exhausted() {
 		return this.idle > EXHAUST
+	}
+
+	/**
+	 * How far the furthest node got since the last call (px). Speed alone misses a layout that jitters in
+	 * place: fast, but going nowhere.
+	 */
+	drift(): number {
+		const { x, y, nodeEnd } = this.g
+		if (this.was.length < nodeEnd * 2) this.was = new Float64Array(nodeEnd * 4).fill(Number.POSITIVE_INFINITY)
+		let far = 0
+		for (let i = 0, w = this.was; i < nodeEnd; i++) {
+			const d = Math.abs(x[i] - w[2 * i]) + Math.abs(y[i] - w[2 * i + 1])
+			if (d > far) far = d // a new slot: infinitely far
+			w[2 * i] = x[i]
+			w[2 * i + 1] = y[i]
+		}
+		return far
 	}
 
 	/** Settled, or loaded as it was left: nothing moves until interaction warms it. */
@@ -255,8 +273,13 @@ export class Simulation {
 			const rb = g.radius(b)
 			// never shorter than the two nodes side by side, nor than the ring a hub's links need for its
 			// neighbours to sit around it without overlapping (big for many long titles, as it must be: a
-			// smaller ring was measured to leave them overlapping): a short link holds them on top of each other
-			const rest = Math.max((c.rest + ra + rb) * lenF, ra + rb + 20, ring(degree[a], rb), ring(degree[b], ra))
+			// smaller ring was measured to leave them overlapping); between two hubs, room for both rings, so
+			// their clusters stay apart. A short link holds nodes on top of each other
+			const rest = Math.max(
+				(c.rest + ra + rb) * lenF,
+				ra + rb + 20,
+				ring(degree[a], rb) + ring(degree[b], ra),
+			)
 			const s = (d - rest) / rest
 			if (this.base[e] < 0) this.base[e] = Math.max(s, 0) // as found: its rest, not a pull
 			if (fa !== fb && s - this.base[e] > THAW) {

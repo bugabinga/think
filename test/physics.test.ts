@@ -383,3 +383,19 @@ describe("thawing", () => {
 		expect(g.x[4]).toBe(1500)
 	})
 })
+
+describe("drift", () => {
+	it("measures how far the furthest node got since the last look", () => {
+		const g = new Graph()
+		const a = g.addNode(0, 0)
+		g.addNode(500, 0)
+		const s = new Simulation(g)
+		expect(s.drift()).toBe(Number.POSITIVE_INFINITY) // nothing to compare with yet
+		expect(s.drift()).toBe(0)
+		g.x[a] += 3
+		g.y[a] -= 1
+		expect(s.drift()).toBe(4)
+		g.addNode(9, 9)
+		expect(s.drift()).toBe(Number.POSITIVE_INFINITY) // a new node: no earlier place
+	})
+})
