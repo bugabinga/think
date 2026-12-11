@@ -134,11 +134,11 @@ export class App {
 		this.dirty = this.viewMoved = true
 	}
 
-	/** Runs the simulation: around `nodes` if given (what changed), everywhere otherwise. */
-	wake(nodes?: Iterable<number>) {
+	/** Runs the simulation: around `nodes` if given (what changed; see Simulation.stir), everywhere otherwise. */
+	wake(nodes?: Iterable<number>, near = true) {
 		this.awake = true
 		this.dirty = true
-		this.sim.stir(nodes)
+		this.sim.stir(nodes, near)
 	}
 
 	doc(): Doc {
@@ -306,7 +306,7 @@ export class App {
 		// the target holds while what was linked finds its place around it: held, a light leaf just dropped
 		// would shove a heavy hub across the canvas
 		this.sim.plant([target], Number.POSITIVE_INFINITY) // until it all sleeps: a hold let go late pops
-		this.wake([...added, target])
+		this.wake([...added, target], false) // what it links makes room for itself: groups nearby stay put
 		this.emit()
 	}
 

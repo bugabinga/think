@@ -373,6 +373,30 @@ describe("undo and the layout", () => {
 	})
 })
 
+describe("a link moves what it links", () => {
+	it("not a settled group nearby: the new pair makes room for itself", () => {
+		const a = app()
+		const s1 = a.addNode(0, 0)
+		const v = a.addNode(160, 0)
+		a.link([v], s1)
+		a.link([a.addNode(320, 0)], v)
+		const settle = () => {
+			for (let k = 0; k < 2400; k++) a.sim.step(1 / 120)
+		}
+		settle()
+		const b = a.addNode(a.g.x[v], a.g.y[v] + 150)
+		const p = a.addNode(a.g.x[v] + 60, a.g.y[v] + 260)
+		settle()
+		const before = [0, 1, 2].map((i) => [a.g.x[i], a.g.y[i]])
+		a.link([b], p)
+		settle()
+		for (const i of [0, 1, 2]) {
+			expect(Math.hypot(a.g.x[i] - before[i][0], a.g.y[i] - before[i][1])).toBeLessThan(5)
+			for (const j of [b, p]) expect(Math.hypot(a.g.x[i] - a.g.x[j], a.g.y[i] - a.g.y[j])).toBeGreaterThan(80)
+		}
+	})
+})
+
 describe("a loaded canvas stays put", () => {
 	it("one edit after loading moves only what is near it", () => {
 		const a = app()

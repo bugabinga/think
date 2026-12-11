@@ -209,9 +209,10 @@ export class Simulation {
 
 	/**
 	 * Marks user interaction: undoes cooling, so the layout reacts at full strength. Only around `nodes`,
-	 * if given (see HOPS, HEAT); all of it otherwise.
+	 * if given (see HOPS, HEAT; without what is merely `near` them: those it moves only once it bumps into
+	 * them); all of it otherwise.
 	 */
-	stir(nodes?: Iterable<number>) {
+	stir(nodes?: Iterable<number>, near = true) {
 		this.idle = 0
 		this.sampledAt = -1 // settled() measures from here: what moved before does not count
 		this.anyWarm = true
@@ -237,18 +238,19 @@ export class Simulation {
 		const { grid } = this
 		const span = Math.ceil(HEAT / CELL)
 		const H2 = HEAT * HEAT
-		for (const i of seeds) {
-			const cx = cell(g.x[i])
-			const cy = cell(g.y[i])
-			for (let gx = cx - span; gx <= cx + span; gx++)
-				for (let gy = cy - span; gy <= cy + span; gy++)
-					for (let j = grid.first(gx, gy); j !== -1; j = grid.next[j])
-						if (j < g.nodeEnd && grid.in(j, gx, gy)) {
-							const dx = g.x[j] - g.x[i]
-							const dy = g.y[j] - g.y[i]
-							if (dx * dx + dy * dy < H2) warm[j] = 1
-						}
-		}
+		if (near)
+			for (const i of seeds) {
+				const cx = cell(g.x[i])
+				const cy = cell(g.y[i])
+				for (let gx = cx - span; gx <= cx + span; gx++)
+					for (let gy = cy - span; gy <= cy + span; gy++)
+						for (let j = grid.first(gx, gy); j !== -1; j = grid.next[j])
+							if (j < g.nodeEnd && grid.in(j, gx, gy)) {
+								const dx = g.x[j] - g.x[i]
+								const dy = g.y[j] - g.y[i]
+								if (dx * dx + dy * dy < H2) warm[j] = 1
+							}
+			}
 		for (let i = 0; i < g.nodeEnd; i++) if (warm[i]) cold[i] = 0
 	}
 
