@@ -6,6 +6,7 @@ import { STEP } from "./core/physics"
 import { whenIconsLoad } from "./icons"
 import { Input } from "./input"
 import { startSession } from "./session"
+import { Cards } from "./ui/cards"
 import { $, h, iconButton, svg } from "./ui/dom"
 import { Finder } from "./ui/find"
 import { FIND, FIT, HELP, REDO, SHARE, TRASH, TUNE, UNDO } from "./ui/icons"
@@ -46,59 +47,21 @@ $("toast").before(finder.el)
 input.onFind = $("find-btn").onclick = () => finder.open()
 
 /* side cards: gestures, and physics tuning in development builds */
-const cards = [$("help")]
-/** Focus in a card leaves it at once: the next key is the canvas's, not a hidden card's. */
-const leaveCards = () => {
-	const f = document.activeElement
-	if (f instanceof HTMLElement && cards.some((c) => c.contains(f))) f.blur()
-}
-const toggleCard = (card: HTMLElement) => {
-	for (const c of cards) c.hidden = c === card ? !c.hidden : true
-}
-input.onHelp = $("help-btn").onclick = () => {
-	toggleCard(cards[0])
-	if (cards[0].hidden) leaveCards()
-	else $("help-close").focus() // read on, or close it at once
-}
+const cards = new Cards(renderer.canvas)
+const help = $("help")
+cards.add(help)
+input.onHelp = $("help-btn").onclick = () => cards.toggle(help) && $("help-close").focus() // read on, or close
 $("help-close").onclick = () => {
-	cards[0].hidden = true
+	cards.close()
 	$("help-btn").focus()
 }
 if (import.meta.env.DEV) {
 	const tune = h("div", { class: "card glass", hidden: true })
 	document.body.append(tune)
-	cards.push(tune)
+	cards.add(tune)
 	tunePanel(tune, app)
-	$("help-btn").after(iconButton(TUNE, "Physics tuning", () => toggleCard(tune), { class: "" }))
+	$("help-btn").after(iconButton(TUNE, "Physics tuning", () => cards.toggle(tune), { class: "" }))
 }
-// a press on the canvas, Escape or a key meant for the canvas closes an open card, and does nothing else:
-// nothing happens unseen behind it
-const closeCards = (e: Event) => {
-	if (cards.every((c) => c.hidden)) return
-	leaveCards()
-	for (const c of cards) c.hidden = true
-	e.stopPropagation()
-}
-addEventListener("pointerdown", (e) => e.target === renderer.canvas && closeCards(e), { capture: true })
-const passes = new Set(["Tab", "Shift", "Control", "Alt", "Meta"]) // moving through the page
-addEventListener(
-	"keydown",
-	(e) => {
-		const t = e.target as Element
-		const letter = e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey
-		// Escape anywhere; in a card, a letter typed past it (Enter, Space, arrows: they work the card);
-		// elsewhere, any key that is not a field's own, nor a focused button's
-		const closes =
-			e.key === "Escape" ||
-			(cards.some((c) => c.contains(t))
-				? letter
-				: !passes.has(e.key) &&
-					!t.closest?.("input,textarea") &&
-					!((e.key === "Enter" || e.key === " ") && t.closest?.("button,a,[tabindex]")))
-		if (closes) closeCards(e)
-	},
-	{ capture: true },
-)
 
 /* keep the node being edited clear of the sheet: pan it to the middle of the free side, and back after */
 let panBack: { x: number; y: number; ax: number; ay: number } | null = null

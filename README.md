@@ -4,24 +4,26 @@ A quiet, infinite canvas for thinking in graphs. Ideas are nodes, relations are 
 physics simulation keeps the picture untangled while you work.
 
 No accounts, no tracking. Your canvas lives in your browser; share a snapshot as a link when you want to.
+If the browser's storage fails or stops answering, think says so and never writes over what it holds;
+opening a shared canvas never replaces yours until you keep it, and undo brings yours back.
 
 ## Use
 
-| Do              | Gesture                                                                                                                                                                                                                                          |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| New idea        | tap empty space (if you selected something, the first tap clears it)                                                                                                                                                                             |
-| Link            | drag a node onto another, drop when the ghost link shows                                                                                                                                                                                         |
-| Move a cluster  | drag slowly: linked nodes follow                                                                                                                                                                                                                 |
-| Tear a link     | yank a node away fast (over 3000 px/s); a slower drag pulls its links along                                                                                                                                                                      |
-| Cut links       | swipe across them on empty space                                                                                                                                                                                                                 |
-| Select several  | shift-click or long-press; dragging the group links all of them to the target                                                                                                                                                                    |
-| Delete          | drag an unlinked selection to the bin, or <kbd>Del</kbd>                                                                                                                                                                                         |
-| Pan / zoom      | two fingers, space-drag, wheel, pinch                                                                                                                                                                                                            |
-| Name a new idea | type right after placing it, or tap the selected node (<kbd>F2</kbd>); Enter keeps it, Esc takes it back                                                                                                                                         |
-| Edit            | <kbd>Enter</kbd>, double tap, or the toolbar: title, icon, colour, notes (Markdown)                                                                                                                                                              |
-| Lost?           | <kbd>Home</kbd>, or the corner button that appears when something is off screen; <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd> zoom                                                                                                                     |
-| Undo / redo     | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>, or the corner buttons                                                                                                                                              |
-| Keyboard only   | <kbd>N</kbd> new node, arrows move between nodes, <kbd>Shift</kbd>+arrows add, <kbd>L</kbd> links to the last added, <kbd>Ctrl/Cmd+A</kbd> all, <kbd>Ctrl/Cmd+F</kbd> find in names and notes, <kbd>?</kbd> help, <kbd>Del</kbd>, <kbd>Esc</kbd> |
+| Do              | Gesture                                                                                                                                                                                                                                                                                                   |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| New idea        | tap empty space (if you selected something, the first tap clears it)                                                                                                                                                                                                                                      |
+| Link            | drag a node onto another, drop when the ghost link shows                                                                                                                                                                                                                                                  |
+| Move a cluster  | drag slowly: linked nodes follow                                                                                                                                                                                                                                                                          |
+| Tear a link     | yank a node away fast (over 3000 px/s); a slower drag pulls its links along                                                                                                                                                                                                                               |
+| Cut links       | swipe across them on empty space                                                                                                                                                                                                                                                                          |
+| Select several  | shift-click or long-press; dragging the group links all of them to the target                                                                                                                                                                                                                             |
+| Delete          | drag an unlinked selection to the bin, or <kbd>Del</kbd>                                                                                                                                                                                                                                                  |
+| Pan / zoom      | two fingers, space-drag, wheel, pinch                                                                                                                                                                                                                                                                     |
+| Name a new idea | type right after placing it, or tap the selected node (<kbd>F2</kbd>); Enter keeps it, Esc takes it back                                                                                                                                                                                                  |
+| Edit            | <kbd>Enter</kbd>, double tap, or the toolbar: title, icon, colour, notes (Markdown)                                                                                                                                                                                                                       |
+| Lost?           | <kbd>Home</kbd>, or the corner button that appears when something is off screen; <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd> zoom                                                                                                                                                                              |
+| Undo / redo     | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>, or the corner buttons                                                                                                                                                                                                       |
+| Keyboard only   | <kbd>N</kbd> new node, arrows move between nodes, <kbd>Shift</kbd>+arrows add, <kbd>L</kbd> links to the last added, <kbd>Ctrl/Cmd+A</kbd> all, <kbd>Ctrl/Cmd+F</kbd> or <kbd>/</kbd> find in names and notes (<kbd>↑</kbd> <kbd>↓</kbd> step through), <kbd>?</kbd> help, <kbd>Del</kbd>, <kbd>Esc</kbd> |
 
 Link types — set in the toolbar:
 
@@ -89,7 +91,7 @@ beyond that the layout settles in slow motion.
 ```
 src/core     graph store, physics, topology, document format, history — no DOM
 src/view     Canvas2D renderer, group clouds, theme
-src/ui       toolbar, node sheet, icon picker, markdown, toasts
+src/ui       toolbar, node sheet, find, side cards, namer, icon picker, markdown, toasts
 src/icons    icon sources (emoji, Lucide) behind one interface
 src/main.ts     wiring and the frame loop
 src/app.ts      state and commands;  src/input.ts  pointer gestures

@@ -211,8 +211,7 @@ export class App {
 		this.editKey = ""
 		const other = d.canvas !== this.canvas
 		this.canvas = d.canvas
-		const g = this.g
-		const back = other ? [] : d.nodes.map((r) => r[0]).filter((i) => !g.alive(i))
+		const back = other ? [] : d.nodes.map((r) => r[0]).filter((i) => !this.g.alive(i))
 		this.replace(d, !other)
 		if (back.length) {
 			this.selNodes.clear()
