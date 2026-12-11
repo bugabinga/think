@@ -30,6 +30,12 @@ const COOL_TIME = 8
 const COOL_DAMPING = 12
 /** After this long without interaction the layout counts as settled, even if crowded nodes still creep. */
 const EXHAUST = 20
+/**
+ * Interaction warms only what it touches: the nodes within HOPS links of it, and within HEAT px. The rest
+ * stays as it settled, frozen once EXHAUST s cold, so a nudge has a local effect on a big canvas.
+ */
+const HOPS = 2
+const HEAT = 240
 
 /**
  * Force simulation over a Graph. Unlinked nodes never move on their own; pinned (dragged) nodes are moved
@@ -51,12 +57,14 @@ export class Simulation {
 	private topoVersion = -1
 	private hold = new Float32Array(0)
 	private base = new Float32Array(0)
-	private head = new Int32Array(buckets(0))
+	private head = new Int32Array(buckets(0)).fill(-1)
 	private next = new Int32Array(0)
 	/** Per node, as last binned: its cell (to skip hash collisions) and radius. */
 	private cx = new Int32Array(0)
 	private cy = new Int32Array(0)
 	private rad = new Float64Array(0)
+	/** Per node: seconds since interaction last warmed it. */
+	private cold = new Float32Array(0)
 	private linkHead = new Int32Array(buckets(0))
 	private linkNext = new Int32Array(0)
 	private mid = new Float64Array(0)
@@ -92,11 +100,14 @@ export class Simulation {
 			this.midCell = new Int32Array(n * 2)
 		}
 		if (this.next.length < g.nodeCapacity) {
+			const cold = new Float32Array(g.nodeCapacity) // new nodes are warm
+			cold.set(this.cold)
+			this.cold = cold
 			this.next = new Int32Array(g.nodeCapacity)
 			this.cx = new Int32Array(g.nodeCapacity)
 			this.cy = new Int32Array(g.nodeCapacity)
 			this.rad = new Float64Array(g.nodeCapacity)
-			this.head = new Int32Array(buckets(g.nodeCapacity))
+			this.head = new Int32Array(buckets(g.nodeCapacity)).fill(-1) // no grid yet: nothing near
 		}
 		if (this.topoVersion !== g.topology) {
 			this.topoVersion = g.topology
@@ -110,9 +121,50 @@ export class Simulation {
 		return this.idle > EXHAUST
 	}
 
-	/** Marks user interaction: undoes cooling, so the layout reacts at full strength. */
-	stir() {
+	/**
+	 * Marks user interaction: undoes cooling, so the layout reacts at full strength. Only around `nodes`,
+	 * if given (see HOPS, HEAT); all of it otherwise.
+	 */
+	stir(nodes?: Iterable<number>) {
 		this.idle = 0
+		const g = this.g
+		this.sync()
+		const cold = this.cold
+		if (!nodes) return cold.fill(0)
+		const warm = new Uint8Array(g.nodeEnd)
+		let n = 0
+		for (const i of nodes)
+			if (i < g.nodeEnd) {
+				warm[i] = 1
+				n++
+			}
+		if (!n) return
+		for (let h = 1; h <= HOPS; h++)
+			for (let e = 0; e < g.linkEnd; e++)
+				if (g.linkAlive[e]) {
+					const a = g.a[e]
+					const b = g.b[e]
+					if (warm[a] === h && !warm[b]) warm[b] = h + 1
+					else if (warm[b] === h && !warm[a]) warm[a] = h + 1
+				}
+		// and what lies near, linked or not: through the grid, as last binned
+		const { head, next, cx: ncx, cy: ncy } = this
+		const span = Math.ceil(HEAT / CELL)
+		const H2 = HEAT * HEAT
+		for (const i of nodes) {
+			if (i >= g.nodeEnd) continue
+			const cx = cell(g.x[i])
+			const cy = cell(g.y[i])
+			for (let gx = cx - span; gx <= cx + span; gx++)
+				for (let gy = cy - span; gy <= cy + span; gy++)
+					for (let j = head[hash(gx, gy, head.length - 1)]; j !== -1; j = next[j])
+						if (j < g.nodeEnd && ncx[j] === gx && ncy[j] === gy) {
+							const dx = g.x[j] - g.x[i]
+							const dy = g.y[j] - g.y[i]
+							if (dx * dx + dy * dy < H2) warm[j] = 1
+						}
+		}
+		for (let i = 0; i < g.nodeEnd; i++) if (warm[i]) cold[i] = 0
 	}
 
 	/**
@@ -220,9 +272,9 @@ export class Simulation {
 		const R2 = R * R
 		const near = Math.min(R, NEAR)
 		const span = Math.ceil(R / CELL)
-		const { head, next, cx: ncx, cy: ncy, rad } = this
+		const { head, next, cx: ncx, cy: ncy, rad, cold } = this
 		for (let i = 0; i < g.nodeEnd; i++) {
-			if (!(flags[i] & F.Alive) || flags[i] & F.Pinned || degree[i] === 0) continue
+			if (!(flags[i] & F.Alive) || flags[i] & F.Pinned || degree[i] === 0 || cold[i] > EXHAUST) continue
 			const xi = x[i]
 			const yi = y[i]
 			const cx = cell(xi)
@@ -258,6 +310,7 @@ export class Simulation {
 							}
 						}
 						const touch = ri + rad[j] + 18
+						if (d < ri + rad[j] && cold[j] > cold[i]) cold[j] = cold[i] // a frozen node bumped into thaws
 						if (d < touch) {
 							f += 70 * (touch - d)
 							// crowded on one exact axis, every force acts along it: a sideways nudge breaks the
@@ -275,14 +328,22 @@ export class Simulation {
 		}
 
 		this.idle += dt
-		const cooling = Math.min(1, Math.max(0, (this.idle - COOL_DELAY) / COOL_TIME))
-		const damp = Math.exp(-(c.damping + COOL_DAMPING * cooling * cooling) * dt)
 		let maxV = 0
+		let coldAt = -1
+		let damp = 1
 		for (let i = 0; i < g.nodeEnd; i++) {
 			if (!(flags[i] & F.Alive) || degree[i] === 0) continue
-			if (flags[i] & (F.Pinned | F.Held)) {
-				vx[i] = vy[i] = 0 // held in place: no speed builds up, to carry it off once let go
+			cold[i] += dt
+			const t = cold[i]
+			if (flags[i] & (F.Pinned | F.Held) || t > EXHAUST) {
+				vx[i] = vy[i] = 0 // held in place, or frozen: no speed builds up to carry it off later
 				continue
+			}
+			if (t !== coldAt) {
+				// cooling: damping rises with time since the node was last warmed (most share one time)
+				coldAt = t
+				const k = Math.min(1, Math.max(0, (t - COOL_DELAY) / COOL_TIME))
+				damp = Math.exp(-(c.damping + COOL_DAMPING * k * k) * dt)
 			}
 			let ux = vx[i] * damp
 			let uy = vy[i] * damp

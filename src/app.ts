@@ -129,10 +129,11 @@ export class App {
 		this.dirty = this.viewMoved = true
 	}
 
-	wake() {
+	/** Runs the simulation: around `nodes` if given (what changed), everywhere otherwise. */
+	wake(nodes?: Iterable<number>) {
 		this.awake = true
 		this.dirty = true
-		this.sim.stir()
+		this.sim.stir(nodes)
 	}
 
 	doc(): Doc {
@@ -187,8 +188,17 @@ export class App {
 	/** Undo, redo or revert: back to a recorded state, which then settles where it likes. */
 	private restore(d: Doc) {
 		this.editKey = ""
+		const before = shape(this.g)
 		this.replace(d, true)
-		this.wake()
+		const after = shape(this.g)
+		const changed: number[] = []
+		for (let i = 0; i < Math.max(before.length, after.length) / 4; i++)
+			for (let k = 0; k < 4; k++)
+				if ((before[i * 4 + k] ?? Number.NaN) !== after[i * 4 + k]) {
+					changed.push(i)
+					break
+				}
+		this.wake(changed.filter((i) => this.g.alive(i)).concat(neighbours(this.g, changed)))
 		this.emit()
 	}
 
@@ -238,7 +248,7 @@ export class App {
 		this.commit()
 		const i = this.g.addNode(x, y)
 		this.born.set(i, now())
-		this.wake() // a linked node it was placed on makes room
+		this.wake([i]) // a linked node it was placed on makes room
 		this.select([i])
 		this.fresh = i
 		this.editKey = `title:${i}` // naming it right away is part of placing it: one undo step
@@ -264,17 +274,18 @@ export class App {
 		}
 		this.fx.push({ k: "ring", i: target, t0, d: 320 })
 		this.follow = target
-		this.wake()
+		this.wake([...added, target])
 		this.emit()
 	}
 
 	/** Cuts a link (blade). The caller commits once per gesture. */
 	cut(e: number) {
 		this.tearFx(e)
+		const ends = [this.g.a[e], this.g.b[e]]
 		this.g.removeLink(e)
 		this.selLinks.delete(e)
 		if (e === this.hoverLink) this.hoverLink = -1
-		this.wake()
+		this.wake(ends)
 		this.emit()
 	}
 
@@ -284,12 +295,14 @@ export class App {
 		if (record) this.commit()
 		for (const i of this.selNodes)
 			this.fx.push({ k: "poof", x: g.x[i], y: g.y[i], c: g.color[i], t0: now(), d: 380 })
+		const around = neighbours(g, this.selNodes) // what was linked to it closes the gap
+		for (const e of this.selLinks) around.push(g.a[e], g.b[e])
 		for (const e of this.selLinks) g.removeLink(e)
 		g.removeNodes(this.selNodes)
 		this.hoverLink = -1 // it may be gone, its slot free for the next link made
 		this.selNodes.clear()
 		this.selLinks.clear()
-		this.wake()
+		this.wake(around.filter((i) => g.alive(i)))
 		this.emit()
 	}
 
@@ -307,8 +320,12 @@ export class App {
 	setType(t: Link) {
 		if ([...this.selLinks].every((e) => this.g.type[e] === t)) return
 		this.commit()
-		for (const e of this.selLinks) this.g.setType(e, t)
-		this.wake()
+		const ends: number[] = []
+		for (const e of this.selLinks) {
+			this.g.setType(e, t)
+			ends.push(this.g.a[e], this.g.b[e])
+		}
+		this.wake(ends)
 		this.emit()
 	}
 
@@ -325,7 +342,7 @@ export class App {
 		this.commit(`title:${i}`)
 		this.g.title[i] = t
 		this.fit(i)
-		this.wake()
+		this.wake([i])
 		this.emit()
 	}
 
@@ -341,7 +358,7 @@ export class App {
 		this.g.title[i] = mark.title // the edit went into an earlier step (naming a node just placed)
 		this.fit(i)
 		this.seal()
-		this.wake()
+		this.wake([i])
 		this.emit()
 	}
 
@@ -351,7 +368,7 @@ export class App {
 		this.commit()
 		this.g.icon[i] = ic
 		this.fit(i)
-		this.wake()
+		this.wake([i])
 		this.emit()
 	}
 
@@ -403,4 +420,34 @@ export class App {
 	get empty() {
 		return this.g.nodeCount === 0
 	}
+}
+
+/** Per node: what the layout depends on (alive, x, y, half-width), to tell what an undo changed. */
+function shape(g: Graph) {
+	const s = new Float64Array(g.nodeEnd * 4)
+	for (let i = 0; i < g.nodeEnd; i++) {
+		s[i * 4] = g.alive(i) ? g.degree[i] + 1 : 0
+		s[i * 4 + 1] = g.x[i]
+		s[i * 4 + 2] = g.y[i]
+		s[i * 4 + 3] = g.hw[i]
+	}
+	for (let e = 0; e < g.linkEnd; e++)
+		if (g.linkAlive[e]) {
+			// linked to whom, and how: a sum that changes when the links do
+			s[g.a[e] * 4] += (g.b[e] + 1) * 1e3 + g.type[e] * 1e9
+			s[g.b[e] * 4] += (g.a[e] + 1) * 1e3 + g.type[e] * 1e9
+		}
+	return s
+}
+
+/** The nodes linked to any of `nodes`. */
+function neighbours(g: Graph, nodes: Iterable<number>) {
+	const set = new Set(nodes)
+	const out: number[] = []
+	for (let e = 0; e < g.linkEnd; e++)
+		if (g.linkAlive[e]) {
+			if (set.has(g.a[e])) out.push(g.b[e])
+			if (set.has(g.b[e])) out.push(g.a[e])
+		}
+	return out
 }

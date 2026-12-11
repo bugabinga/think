@@ -231,3 +231,22 @@ describe("forces", () => {
 		expect(dist(Link.Opposes)).toBeGreaterThan(199)
 	})
 })
+
+describe("locality", () => {
+	it("a nudge on a settled big canvas moves what is near it, not the rest", () => {
+		const { g, s } = sim("big", 4, 3600)
+		expect(s.exhausted).toBe(true)
+		const x0 = Float64Array.from(g.x)
+		const y0 = Float64Array.from(g.y)
+		let leaf = 0
+		for (let i = 0; i < g.nodeEnd; i++) if (g.degree[i] === 1) leaf = i
+		g.x[leaf] += 50
+		s.plant([leaf])
+		s.stir([leaf])
+		for (let k = 0; k < 1200; k++) s.step(STEP)
+		let moved = 0
+		for (let i = 0; i < g.nodeEnd; i++)
+			if (i !== leaf && Math.hypot(g.x[i] - x0[i], g.y[i] - y0[i]) > 20) moved++
+		expect(moved).toBeLessThan(15) // of 600
+	})
+})

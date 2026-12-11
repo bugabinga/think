@@ -344,7 +344,7 @@ svg {
 	align-items: center;
 	margin-bottom: 6px;
 }
-.card header button {
+#help-close {
 	width: 32px;
 	height: 32px;
 	margin: -6px -8px -6px 0;

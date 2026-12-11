@@ -358,7 +358,7 @@ export class Input {
 		this.last = this.r.toWorld(pr.sx, pr.sy)
 		this.trail = [{ t: now(), x: pr.sx, y: pr.sy }]
 		this.r.canvas.style.cursor = "grabbing"
-		app.wake()
+		app.wake(app.selNodes)
 		app.emit()
 	}
 
@@ -374,7 +374,7 @@ export class Input {
 			g.x[s] += dx
 			g.y[s] += dy
 		}
-		app.wake() // the frame loop refreshes the rest of the drag
+		app.wake(app.selNodes) // the frame loop refreshes the rest of the drag
 	}
 
 	/**
@@ -493,7 +493,7 @@ export class Input {
 		if (cancel) app.revert() // Escape or a second finger: the nodes go back where they were
 		this.trashShown = false
 		this.trash.classList.remove("show", "hot")
-		app.wake()
+		app.wake(app.selNodes)
 		app.emit()
 	}
 

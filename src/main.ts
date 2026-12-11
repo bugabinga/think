@@ -156,7 +156,7 @@ function frame(t: number) {
 		if (acc >= STEP) acc = 0
 		if (app.dragging) {
 			input.refreshDrag()
-			app.sim.stir()
+			app.sim.stir(app.selNodes)
 			still = 0
 		} else if (n && (speed < 4 || app.sim.exhausted)) {
 			if (++still > 45) {
