@@ -449,7 +449,9 @@ export class Input {
 				continue
 			}
 			const was = this.nearAtGrab.get(t)
-			if (this.travel < 24 || (was !== undefined && d > was / 2)) continue // not aimed at (yet)
+			// not aimed at (yet). Near at the grab: only once the gap halved over a long drag, or closed (a short
+			// drag in a crowd is tidying, not linking)
+			if (this.travel < 24 || (was !== undefined && (d > was / 2 || (d > 0 && this.travel < 60)))) continue
 			if (!linked[t]) g.flags[t] |= F.Held
 			if (d < bd) {
 				bd = d

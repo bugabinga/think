@@ -142,6 +142,10 @@ export class Sheet {
 		})
 		close.append(svg(CLOSE))
 		const body = h("div", { class: "body" })
+		// the notes fill the body: a click anywhere in it, around them too, edits them
+		body.addEventListener("click", (e) => {
+			if (e.target === body && !this.editing) body.querySelector<HTMLElement>(".md")?.click()
+		})
 		this.el.replaceChildren(
 			h("header", {}, iconBtn, title, close),
 			...(this.picking ? [this.picker()] : []),

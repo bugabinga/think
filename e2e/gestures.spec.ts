@@ -518,8 +518,22 @@ test("nudging a node beside another links nothing; closing in on it does", async
 	const pa = await at(page, a)
 	await drag(page, pa, { x: pa.x + 22, y: pa.y })
 	expect((await state(page)).links).toHaveLength(0)
+	// a longer tidying drag in a crowd halves the gap, but stops short of touching: still nothing
+	const gap = () =>
+		page.evaluate(
+			([a, b]) => {
+				const g = (window as any).think.app.g
+				return Math.hypot(g.x[a] - g.x[b], g.y[a] - g.y[b]) - g.radius(a) - g.radius(b)
+			},
+			[a, b],
+		)
+	const g0 = await gap()
+	const pa1 = await at(page, a)
+	const z = await page.evaluate(() => (window as any).think.app.view.z)
+	await drag(page, pa1, { x: pa1.x + Math.min(45, g0 * 0.7 * z), y: pa1.y + 25 })
+	expect((await state(page)).links).toHaveLength(0)
 	const pa2 = await at(page, a)
 	const pb = await at(page, b)
-	await drag(page, pa2, { x: pb.x - 60, y: pb.y }, 20, 30)
+	await drag(page, pa2, { x: pb.x - 40, y: pb.y }, 20, 30) // onto its edge
 	expect((await state(page)).links).toHaveLength(1)
 })

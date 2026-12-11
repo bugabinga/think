@@ -505,6 +505,12 @@ svg {
 	flex: 1;
 	overflow: auto;
 	padding: 14px 16px 20px;
+	display: flex;
+	flex-direction: column;
+	cursor: text;
+}
+.sheet:focus {
+	outline: none;
 }
 .note {
 	width: 100%;
@@ -532,6 +538,7 @@ svg {
 
 /* rendered markdown */
 .md {
+	flex: 1;
 	line-height: 1.6;
 	overflow-wrap: anywhere;
 	cursor: text;

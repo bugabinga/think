@@ -246,7 +246,14 @@ test("clearing a name in a rename never deletes the node; Esc in the notes leave
 	await page.keyboard.press("Enter")
 	expect((await state(page)).nodes).toHaveLength(1)
 	await page.keyboard.press("Enter") // opens the sheet
-	await page.locator("#sheet .md").click()
+	// a click on the sheet itself is no click on the canvas: its keys stay out of the canvas shortcuts
+	await page.locator("#sheet header").click({ position: { x: 4, y: 30 } })
+	await page.keyboard.press("Delete")
+	expect((await state(page)).nodes).toHaveLength(1)
+	// anywhere below the notes edits them
+	const body = page.locator("#sheet .body")
+	const { height } = (await body.boundingBox()) as { height: number }
+	await body.click({ position: { x: 40, y: height - 4 } })
 	await expect(page.locator("#sheet textarea")).toBeFocused()
 	await page.keyboard.press("Escape")
 	await expect(page.locator("#sheet textarea")).toHaveCount(0)
