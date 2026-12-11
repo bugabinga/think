@@ -316,16 +316,15 @@ describe("any sequence of commands", () => {
 })
 
 describe("undo and the layout", () => {
-	it("undoing a colour change on a settled canvas warms nothing", () => {
+	it("undoing a colour change on a canvas at rest warms nothing", () => {
 		const a = settledBig()
-		a.awake = false // asleep, as the frame loop leaves it
+		a.wake([0])
+		for (let k = 0; k < 30; k++) a.sim.step(1 / 120)
+		a.awake = false // asleep, as the frame loop leaves it: at rest, though not frozen yet
 		a.select([0])
 		a.setColor(3)
 		a.undo()
-		const cold = (a.sim as unknown as { cold: Float32Array }).cold
-		let warm = 0
-		for (let i = 0; i < a.g.nodeEnd; i++) if (cold[i] < 20) warm++
-		expect(warm).toBe(0)
+		expect(a.sim.warmIds()).toEqual([])
 	})
 	it("undoing a hub's delete puts the layout back as it was: nothing moves", () => {
 		const a = settledBig()
@@ -355,16 +354,19 @@ describe("undo and the layout", () => {
 		for (let k = 0; k < 600; k++) a.sim.step(1 / 120)
 		expect(Math.abs(a.g.x[leaf] - x)).toBeGreaterThan(5)
 	})
-	it("undoing a quick step recorded on the way to rest warms only what differs", () => {
+	it("undo to a step recorded mid-settle warms just what was warm then", () => {
 		const a = settledBig()
-		a.awake = true // still settling when the step is recorded
+		a.wake([0]) // a nudge: part of the canvas moving
+		for (let k = 0; k < 30; k++) a.sim.step(1 / 120)
+		const warm = a.sim.warmIds()
+		expect(warm.length).toBeGreaterThan(0)
+		expect(warm.length).toBeLessThan(300)
 		a.select([0])
-		a.setColor(3)
+		a.setColor(3) // recorded now
+		for (let k = 0; k < 3000; k++) a.sim.step(1 / 120)
+		a.sim.freeze()
 		a.undo()
-		const cold = (a.sim as unknown as { cold: Float32Array }).cold
-		let warm = 0
-		for (let i = 0; i < a.g.nodeEnd; i++) if (cold[i] < 20) warm++
-		expect(warm).toBe(0)
+		expect(a.sim.warmIds()).toEqual(warm)
 	})
 	it("an undo to a step taken mid-settle settles on, however soon it comes", () => {
 		const a = app()

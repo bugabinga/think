@@ -475,10 +475,11 @@ export class Input {
 		app.candidate = -1
 		app.ghost = []
 		app.trashHot = false
-		if (cancel) app.revert() // Escape or a second finger: the nodes go back where they were
 		this.trashShown = false
 		this.trash.classList.remove("show", "hot")
-		app.wake(app.selNodes)
+		// Escape or a second finger: the nodes go back where they were, the layout around them as it was
+		if (cancel) app.revert()
+		else app.wake(app.selNodes)
 		app.emit()
 	}
 

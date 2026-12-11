@@ -149,6 +149,29 @@ test("an idle tab follows another tab's saves, so its own next change keeps them
 	await expect.poll(() => stored(page)).toEqual(["one", "two", "three"])
 })
 
+test("a save from another tab mid-gesture is followed once the gesture ends", async ({ page, context }) => {
+	await canvas(page, ["one"])
+	const other = await context.newPage()
+	await open(other)
+	await expect.poll(() => other.evaluate(() => window.think.app.g.nodeCount)).toBe(1)
+	await page.evaluate(() => {
+		window.think.app.dragging = true // a swipe that cuts nothing, say
+	})
+	await other.evaluate(() => {
+		const { app } = window.think
+		app.setTitle(app.addNode(200, 0), "two")
+	})
+	await expect.poll(() => other.evaluate(() => window.think.app.awake)).toBe(false)
+	await page.waitForTimeout(2000) // its saves all in
+	expect(await page.evaluate(() => window.think.app.g.nodeCount)).toBe(1) // not over a gesture
+	await page.evaluate(() => {
+		const { app } = window.think
+		app.dragging = false
+		app.emit(false) // as a gesture ends
+	})
+	await expect.poll(() => page.evaluate(() => window.think.app.g.nodeCount)).toBe(2)
+})
+
 test("two open tabs go quiet after an edit, and the editing tab keeps its undo", async ({
 	page,
 	context,

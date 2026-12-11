@@ -75,16 +75,22 @@ export async function shareLink(doc: Doc): Promise<string> {
 	return base + STORED + (await res.text())
 }
 
-/** Reads the shared canvas from a URL hash; null if it is missing, broken or gone. */
+/**
+ * Reads the shared canvas from a URL hash; null if it is broken or gone. Throws if it could not be
+ * fetched just now (offline, a server error): the link may well work later.
+ */
 export async function readShareLink(hash: string): Promise<Doc | null> {
-	try {
-		if (hash.startsWith(INLINE)) return unpack(fromBase64Url(hash.slice(INLINE.length)))
-		if (hash.startsWith(STORED)) {
-			const id = hash.slice(STORED.length)
-			if (!/^[\w-]{16}$/.test(id)) return null
-			const res = await fetch(`/api/shares/${id}`)
-			return res.ok ? unpack(new Uint8Array(await res.arrayBuffer())) : null
+	if (hash.startsWith(INLINE)) {
+		try {
+			return unpack(fromBase64Url(hash.slice(INLINE.length)))
+		} catch {
+			return null
 		}
-	} catch {}
-	return null
+	}
+	const id = hash.slice(STORED.length)
+	if (!hash.startsWith(STORED) || !/^[\w-]{16}$/.test(id)) return null
+	const res = await fetch(`/api/shares/${id}`)
+	if (res.status === 404) return null
+	if (!res.ok) throw new Error(`share: ${res.status}`)
+	return unpack(new Uint8Array(await res.arrayBuffer()))
 }

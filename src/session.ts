@@ -50,8 +50,12 @@ export function startSession(app: App) {
 		)
 	}
 	// a tab with unsaved content keeps it, and its next save wins; one whose view only moved follows
-	tabs.onmessage = async () => {
-		const busy = () => viewing || app.unsaved || app.dragging
+	let missed = false // a save announced mid-gesture: followed once it ends, if it changed nothing here
+	const follow = async () => {
+		const busy = () => {
+			missed = app.dragging
+			return viewing || app.unsaved || app.dragging
+		}
 		if (busy()) return
 		const run = latest // not a step of its own: a share link opening meanwhile must not be cancelled
 		const { doc } = await load()
@@ -63,6 +67,7 @@ export function startSession(app: App) {
 		app.history.clear()
 		app.emit(false)
 	}
+	tabs.onmessage = follow
 	let warned = false
 	let unwarn = () => {}
 	const show = (doc: Doc, shared: boolean) => {
@@ -110,7 +115,14 @@ export function startSession(app: App) {
 		}
 		save()
 		const run = ++latest
-		const doc = await (await sharing()).readShareLink(location.hash)
+		let doc: Doc | null
+		try {
+			doc = await (await sharing()).readShareLink(location.hash)
+		} catch {
+			// not now, not never: the link stays, to try again
+			if (run === latest) toast("The shared canvas could not be loaded just now. Reload to try again.")
+			return
+		}
 		if (run !== latest) return
 		if (doc) return show(doc, true)
 		clearHash()
@@ -180,6 +192,7 @@ export function startSession(app: App) {
 
 	let saveTimer = 0
 	app.listen(() => {
+		if (missed && !app.dragging) follow()
 		clearTimeout(saveTimer)
 		saveTimer = window.setTimeout(save, 400)
 		// the first change to a shared canvas: say where it goes

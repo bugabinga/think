@@ -213,20 +213,14 @@ export class App {
 		this.canvas = d.canvas
 		const g = this.g
 		const back = other ? [] : d.nodes.map((r) => r[0]).filter((i) => !g.alive(i))
-		// recorded on its way to rest: what moved then goes on, and so does what differs from now
-		const moved = d.warm.length
-			? d.nodes
-					.filter(([i, x, y]) => !g.alive(i) || Math.abs(g.x[i] - x) > 1 || Math.abs(g.y[i] - y) > 1)
-					.map((r) => r[0])
-			: []
 		this.replace(d, !other)
 		if (back.length) {
 			this.selNodes.clear()
 			for (const i of back) this.selNodes.add(i)
 		}
 		if (d.warm.length) {
-			this.sim.thaw(d.warm) // what was moving then goes on, from where it was
-			this.wake(moved)
+			this.sim.thaw(d.warm) // recorded on its way to rest: what moved then goes on there, nothing else
+			this.awake = true
 		}
 		this.emit()
 	}

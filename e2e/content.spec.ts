@@ -194,8 +194,16 @@ test("large canvases are shared through the server", async ({ page, context }) =
 	expect((await state(page)).nodes).toHaveLength(400)
 	await page.goto("/#s=AAAAAAAAAAAAAAAA")
 	await expect(page.locator("#toast")).toContainText("broken")
-	// the browser logs the expected 404 of the missing snapshot
-	errors = errors.filter((e) => !e.includes("404"))
+	// a server that fails just now keeps the link, to try again
+	await page.route("**/api/shares/*", (r) => r.fulfill({ status: 503 }))
+	await page.goto(url)
+	await expect(page.locator("#toast")).toContainText("just now")
+	expect(page.url()).toBe(url)
+	await page.unroute("**/api/shares/*")
+	await page.reload()
+	await expect(page.locator("#banner")).toBeVisible()
+	// the browser logs the expected 404 of the missing snapshot, and the 503
+	errors = errors.filter((e) => !e.includes("404") && !e.includes("503"))
 })
 
 test("typing on a selected untitled node names it", async ({ page }) => {
@@ -439,6 +447,20 @@ test("the help takes keys that work it, and Escape from anywhere closes it", asy
 	await expect(page.locator("#help-close")).toBeFocused()
 	await page.keyboard.press("Escape")
 	await expect(page.locator("#help")).toBeHidden()
+	// its own button, from the keyboard, closes it
+	await page.locator("#help-btn").focus()
+	await page.keyboard.press("?")
+	await page.locator("#help-btn").focus()
+	await page.keyboard.press("Enter")
+	await expect(page.locator("#help")).toBeHidden()
+	// ? closes it from anywhere, even over an untitled node that ? would otherwise start naming
+	await page.keyboard.press("n")
+	await page.locator("#help-btn").click()
+	await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+	await page.keyboard.press("?")
+	await expect(page.locator("#help")).toBeHidden()
+	await expect(page.locator(".namer")).toBeHidden()
+	await page.keyboard.press("Escape")
 	// opened while typing in a field, Escape closes it there too, the field left as it was
 	await page.keyboard.press("Control+f") // at once: the closed card has none of it
 	await expect(page.locator(".find input")).toBeFocused()

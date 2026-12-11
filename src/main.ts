@@ -80,19 +80,21 @@ const closeCards = (e: Event) => {
 	e.stopPropagation()
 }
 addEventListener("pointerdown", (e) => e.target === renderer.canvas && closeCards(e), { capture: true })
-const passes = new Set(["Tab", "Shift", "Control", "Alt", "Meta", "?"]) // moving through a card, or toggling it
+const passes = new Set(["Tab", "Shift", "Control", "Alt", "Meta"]) // moving through the page
 addEventListener(
 	"keydown",
 	(e) => {
 		const t = e.target as Element
-		const inCard = cards.some((c) => c.contains(t))
+		const letter = e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey
 		// Escape anywhere; in a card, a letter typed past it (Enter, Space, arrows: they work the card);
-		// elsewhere, any key that is not a field's own
+		// elsewhere, any key that is not a field's own, nor a focused button's
 		const closes =
 			e.key === "Escape" ||
-			(inCard
-				? e.key.length === 1 && e.key !== " " && e.key !== "?" && !e.ctrlKey && !e.metaKey && !e.altKey
-				: !passes.has(e.key) && !t.closest?.("input,textarea"))
+			(cards.some((c) => c.contains(t))
+				? letter
+				: !passes.has(e.key) &&
+					!t.closest?.("input,textarea") &&
+					!((e.key === "Enter" || e.key === " ") && t.closest?.("button,a,[tabindex]")))
 		if (closes) closeCards(e)
 	},
 	{ capture: true },
