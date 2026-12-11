@@ -303,8 +303,8 @@ export class Renderer {
 			ctx.stroke()
 		} else if (type === Link.Loose) {
 			const a = ctx.globalAlpha
-			if (!color) ctx.globalAlpha *= 0.7
-			ctx.lineWidth = Math.max(2, 1.4 * px) * w
+			if (!color) ctx.globalAlpha *= 0.85
+			ctx.lineWidth = Math.max(2.6, 1.6 * px) * w
 			ctx.setLineDash([0.01, Math.max(6, 5 * px)])
 			ctx.beginPath()
 			for (const e of list) this.segment(g.a[e], g.b[e])

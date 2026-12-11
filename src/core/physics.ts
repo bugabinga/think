@@ -15,7 +15,10 @@ class Grid {
 	next = new Int32Array(0)
 	cx = new Int32Array(0)
 	cy = new Int32Array(0)
-	/** Room for ids below `n`; growing empties it. */
+	clear() {
+		this.head.fill(-1)
+	}
+	/** Room for ids below `n`, empty. */
 	size(n: number) {
 		if (this.next.length >= n) return
 		this.next = new Int32Array(n)
@@ -478,7 +481,7 @@ export class Simulation {
 	private buildGrid() {
 		const g = this.g
 		this.gridStale = false
-		this.grid.head.fill(-1)
+		this.grid.clear()
 		for (let i = 0; i < g.nodeEnd; i++)
 			if (g.alive(i)) {
 				this.rad[i] = g.radius(i)
@@ -544,7 +547,7 @@ export class Simulation {
 		const { x, y, vx, vy, flags } = g
 		const { links, mid, cold } = this
 		const frozen = (e: number) => cold[g.a[e]] > EXHAUST && cold[g.b[e]] > EXHAUST
-		links.head.fill(-1)
+		links.clear()
 		for (let e = 0; e < g.linkEnd; e++)
 			if (g.linkAlive[e]) {
 				mid[e * 2] = (x[g.a[e]] + x[g.b[e]]) * 0.5

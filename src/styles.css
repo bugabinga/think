@@ -555,7 +555,8 @@ svg {
 }
 .note {
 	width: 100%;
-	height: 100%;
+	flex: 1;
+	field-sizing: content; /* the sheet grows with what is written, as it does with what is shown */
 	min-height: 12em;
 	resize: none;
 	border: 0;

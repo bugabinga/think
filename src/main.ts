@@ -49,7 +49,10 @@ const cards = [$("help")]
 const toggleCard = (card: HTMLElement) => {
 	for (const c of cards) c.hidden = c === card ? !c.hidden : true
 }
-input.onHelp = $("help-btn").onclick = () => toggleCard(cards[0])
+input.onHelp = $("help-btn").onclick = () => {
+	toggleCard(cards[0])
+	if (!cards[0].hidden) $("help-close").focus() // read on, or close it at once
+}
 $("help-close").onclick = () => {
 	cards[0].hidden = true
 	$("help-btn").focus()

@@ -406,6 +406,7 @@ test("? opens and closes the help", async ({ page }) => {
 	await page.locator("#canvas").focus()
 	await page.keyboard.press("?")
 	await expect(page.locator("#help")).toBeVisible()
+	await expect(page.locator("#help-close")).toBeFocused() // read on, or close at once
 	await page.keyboard.press("?")
 	await expect(page.locator("#help")).toBeHidden()
 })
