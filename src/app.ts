@@ -277,7 +277,7 @@ export class App {
 		this.follow = this.sim.sync().groups.find((gr) => gr.nodes.includes(target))?.nodes ?? [target]
 		// the target holds while what was linked finds its place around it: held, a light leaf just dropped
 		// would shove a heavy hub across the canvas
-		this.sim.plant([target])
+		this.sim.plant([target], Number.POSITIVE_INFINITY) // until it all sleeps: a hold let go late pops
 		this.wake([...added, target])
 		this.emit()
 	}

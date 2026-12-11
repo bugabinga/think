@@ -229,14 +229,14 @@ export class Simulation {
 	}
 
 	/**
-	 * Plants dropped `nodes` where they are for a moment, while what they pulled along catches up: a drop
-	 * lands where it is dropped.
+	 * Plants `nodes` where they are for `seconds` (or until the layout sleeps), while what they pulled along
+	 * catches up: a drop lands where it is dropped, a link's target holds.
 	 */
-	plant(nodes: Iterable<number>) {
+	plant(nodes: Iterable<number>, seconds = PLANTED) {
 		this.unplant()
 		this.planted = [...nodes]
 		for (const i of this.planted) this.g.flags[i] |= F.Held
-		this.plantLeft = PLANTED
+		this.plantLeft = seconds
 	}
 
 	/** Lets planted nodes move again: their time is up, or the simulation went to sleep. */

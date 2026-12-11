@@ -549,6 +549,10 @@ test("nudging a node beside another links nothing; closing in on it does", async
 	expect((await state(page)).links).toHaveLength(0)
 	const pa2 = await at(page, a)
 	const pb = await at(page, b)
-	await drag(page, pa2, { x: pb.x - 40, y: pb.y }, 20, 30) // onto its edge
+	await drag(page, pa2, { x: pb.x - 40, y: pb.y }, 20, 30) // bumped into its edge: still tidying
+	expect((await state(page)).links).toHaveLength(0)
+	const pa3 = await at(page, a)
+	const pb3 = await at(page, b)
+	await drag(page, pa3, pb3, 20, 30) // dropped right onto it
 	expect((await state(page)).links).toHaveLength(1)
 })

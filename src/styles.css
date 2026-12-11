@@ -830,8 +830,9 @@ svg {
 	*,
 	::before,
 	::after {
+		/* biome-ignore lint/complexity/noImportantStyles: a user preference, over every rule's own timing */
 		transition-duration: 0s !important;
+		/* biome-ignore lint/complexity/noImportantStyles: as above */
 		transition-delay: 0s !important;
-		animation: none !important;
 	}
 }

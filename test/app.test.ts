@@ -41,6 +41,41 @@ describe("app", () => {
 		}
 		expect(Math.hypot(a.g.x[hub], a.g.y[hub])).toBeLessThan(300) // the leaf held instead: 979
 	})
+	it("dropped onto a leaf, a node links to it and the hub beside it stays put", () => {
+		const a = app()
+		const hub = a.addNode(0, 0)
+		const l0 = a.addNode(-200, 0)
+		const l1 = a.addNode(200, 0)
+		for (const [i, t] of [
+			[hub, "Hub"],
+			[l0, "Leaf 0"],
+			[l1, "Leaf 1"],
+		] as const)
+			a.setTitle(i, t)
+		a.link([l0], hub, false)
+		a.link([l1], hub, false)
+		const settle = () => {
+			for (let f = 0; f < 60 * 25; f++) {
+				a.sim.step(1 / 120)
+				a.sim.step(1 / 120)
+				if (a.sim.settled()) break
+			}
+			a.sim.unplant()
+			a.sim.freeze()
+		}
+		settle()
+		let moved = 0
+		for (let k = 0; k < 6; k++) {
+			const n = a.addNode(a.g.x[l0] - 15, a.g.y[l0] + 5) // overlapping it
+			a.setTitle(n, `New ${k}`)
+			a.sim.plant([n]) // as a drop does
+			a.link([n], l0, false)
+			const [hx, hy] = [a.g.x[hub], a.g.y[hub]]
+			settle()
+			moved = Math.max(moved, Math.hypot(a.g.x[hub] - hx, a.g.y[hub] - hy))
+		}
+		expect(moved).toBeLessThan(40) // held for 1 s only: 66
+	})
 	it("spaces around a name are dropped, as typed: from the sheet as from the namer", () => {
 		const a = app()
 		const n = a.addNode(0, 0)

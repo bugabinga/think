@@ -391,10 +391,12 @@ export class Input {
 			const cx = Math.floor(g.x[t] / size)
 			const cy = Math.floor(g.y[t] / size)
 			let d = Infinity
+			let onto = false // a dragged node's centre over it
 			for (let i = cx - r; i <= cx + r; i++)
 				for (let j = cy - r; j <= cy + r; j++)
 					for (const s of cells.get(key(i, j)) ?? []) {
 						d = Math.min(d, gap(g, s, t))
+						onto ||= toNode(g, t, g.x[s], g.y[s]) < 0
 					}
 			if (d >= reach) continue
 			if (atGrab) {
@@ -402,9 +404,9 @@ export class Input {
 				continue
 			}
 			const was = this.nearAtGrab.get(t)
-			// not aimed at (yet). Near at the grab: only once the gap halved over a long drag, or closed (a short
-			// drag in a crowd is tidying, not linking)
-			if (this.travel < 24 || (was !== undefined && (d > was / 2 || (d > 0 && this.travel < 60)))) continue
+			// not aimed at (yet). Near at the grab: only once the gap halved over a long drag, or dropped right onto
+			// it (a short drag in a crowd is tidying, not linking, even one that bumps a neighbour)
+			if (this.travel < 24 || (was !== undefined && !onto && (d > was / 2 || this.travel < 60))) continue
 			if (!linked[t]) g.flags[t] |= F.Held
 			if (d < bd) {
 				bd = d
