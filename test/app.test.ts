@@ -46,6 +46,8 @@ describe("app", () => {
 		const n = a.addNode(0, 0)
 		for (const t of [" ", " Id", " Idea ", " Idea x"]) a.setTitle(n, t)
 		expect(a.g.title[n]).toBe("Idea x")
+		a.setTitle(n, `${"a".repeat(LIMITS.title - 1)} b`) // cut at the limit: no space left at its end
+		expect(a.g.title[n]).toBe("a".repeat(LIMITS.title - 1))
 	})
 	it("naming a new node is part of placing it; a later edit is its own step", () => {
 		const a = app()
@@ -68,7 +70,7 @@ describe("app", () => {
 		a.undo()
 		const depth = a.history.depth
 		a.link([n, m], m)
-		expect([a.history.depth, a.history.canRedo, a.follow]).toEqual([depth, true, -1])
+		expect([a.history.depth, a.history.canRedo, a.follow]).toEqual([depth, true, []])
 	})
 	it("a cancelled rename leaves no undo step behind", () => {
 		const a = app()
@@ -142,7 +144,7 @@ describe("app", () => {
 		const n = a.addNode(0, 0)
 		const m = a.addNode(5000, 0)
 		a.link([n], m)
-		expect(a.follow).toBe(m)
+		expect([...a.follow].sort()).toEqual([n, m].sort())
 		a.view.z = 0.1 // the pair fits on screen, but its right end is off it
 		a.view.x = a.view.y = 0
 		a.sim.sync()
@@ -152,7 +154,7 @@ describe("app", () => {
 		a.keepInView(800, 600)
 		expect(a.view.x).toBe(2500)
 		a.moved()
-		expect(a.follow).toBe(-1)
+		expect(a.follow).toEqual([])
 	})
 	it("undo keeps the selected nodes that still exist", () => {
 		const a = app()

@@ -93,8 +93,7 @@ export class Namer {
 
 	/** A name growing past the screen's edge brings the view along: the node, not its whole group. */
 	private follow() {
-		this.app.follow = this.node
-		this.app.followAlone = true
+		this.app.follow = [this.node]
 		this.app.wake([this.node]) // the view follows while the frame loop runs
 	}
 

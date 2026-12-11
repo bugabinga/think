@@ -26,11 +26,13 @@ export function markdown(md: string): Promise<string> {
 		})
 		return (src: string) => purify.sanitize(marked.parse(src, { async: false }), { FORBID_TAGS: ["img"] }) // no remote images: no tracking
 	})
-	return lib.then(
-		(render) => render(md),
-		() => {
-			lib = undefined // offline, or redeployed under an open tab: the next note tries again
-			return `<pre>${esc(md)}</pre>` // meanwhile the source, as written
-		},
-	)
+	return lib
+		.then(
+			(render) => render(md),
+			(e) => {
+				lib = undefined // offline, or redeployed under an open tab: the next note loads again
+				throw e
+			},
+		)
+		.catch(() => `<pre>${esc(md)}</pre>`) // meanwhile, or if this one will not render: its source
 }

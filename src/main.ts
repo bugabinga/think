@@ -166,7 +166,7 @@ function frame(t: number) {
 			app.sim.stir(app.selNodes)
 		} else if (n && app.sim.settled()) {
 			app.awake = false
-			app.follow = -1
+			app.follow = []
 			app.sim.unplant()
 			app.sim.freeze()
 			app.g.vx.fill(0)

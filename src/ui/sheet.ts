@@ -1,6 +1,7 @@
 import type { App } from "../app"
 import { LIMITS } from "../core/doc"
 import { drawIcon, type IconSource, SOURCES } from "../icons"
+import { DOUBLE_TAP } from "../input"
 import { h, svg } from "./dom"
 import { CLOSE, SMILE } from "./icons"
 import { markdown } from "./markdown"
@@ -31,8 +32,9 @@ export class Sheet {
 	private picking = false
 	private source: IconSource = SOURCES[0]
 	private query = ""
-	/** A press began in the sheet since it opened: the tap that opened it may end over it, and is no edit. */
+	/** A press began in the sheet since it opened, and when it opened (see the notes' click). */
 	private pressed = false
+	private shownAt = 0
 
 	constructor(
 		private el: HTMLElement,
@@ -67,6 +69,7 @@ export class Sheet {
 	show() {
 		this.open = true
 		this.pressed = false
+		this.shownAt = performance.now()
 		this.sync()
 		if (this.node >= 0) this.onShow(this.node, this.el.getBoundingClientRect())
 		// on touch, no keyboard rising over every sheet opened: the title is a tap away
@@ -266,13 +269,15 @@ export class Sheet {
 			"aria-label": "Edit notes",
 		})
 		const edit = (e: Event) => {
-			if ((e.target as HTMLElement).closest("a") || (e.type === "click" && !this.pressed)) return
+			// the tap that opened the sheet may end over the notes: a click with no press of its own, just after
+			if ((e.target as HTMLElement).closest("a")) return
+			if (e.type === "click" && !this.pressed && performance.now() - this.shownAt < DOUBLE_TAP) return
 			this.editing = true
 			this.note(body)
 		}
 		view.addEventListener("click", edit)
 		view.addEventListener("keydown", (e) => {
-			if (e.key !== "Enter") return
+			if (e.key !== "Enter" && e.key !== " ") return
 			e.preventDefault()
 			e.stopPropagation() // the global Enter would refocus the title and close the editor again
 			edit(e)

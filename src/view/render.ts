@@ -10,6 +10,7 @@ const PAD = 16
 const MAX_HALF = 150
 /** Pop-in duration of a new node, ms. */
 const BORN = 380
+const reduceMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")
 const graphemes = new Intl.Segmenter()
 
 type Label = { title: string; max: number; text: string; width: number }
@@ -382,6 +383,13 @@ export class Renderer {
 		const oy = H / 2 - app.view.y * z
 		let animating = false
 		for (const [i, b] of app.born) if (t - b >= BORN || !g.alive(i)) app.born.delete(i)
+		// reduced motion: no pop-ins, rings or bursts, and dashes stand still (a gesture's own trail stays)
+		const calm = reduceMotion?.matches
+		if (calm) {
+			app.born.clear()
+			app.fx.length = 0
+		}
+		const flow = calm ? 0 : t
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 		ctx.clearRect(0, 0, W, H)
 
@@ -426,14 +434,14 @@ export class Renderer {
 			if (app.selLinks.has(e) || e === app.hoverLink || straining) hot.push(e)
 			else byType[g.type[e]].push(e)
 		}
-		for (let ty = 0; ty < 4; ty++) if (byType[ty].length) this.links(byType[ty], ty as Link, null, px, t)
+		for (let ty = 0; ty < 4; ty++) if (byType[ty].length) this.links(byType[ty], ty as Link, null, px, flow)
 		for (const e of hot) {
 			let color = pal.accent
 			if (!app.selLinks.has(e) && e !== app.hoverLink) {
 				color = pal.error
 				ctx.globalAlpha = 0.4 + 0.6 * Math.min(1, (app.sim.strain[e] - 0.3) / 0.7)
 			} else if (!app.selLinks.has(e)) color = app.sim.topo.cyclic[e] ? pal.error : pal.focus // a hovered cycle stays red
-			this.links([e], g.type[e] as Link, color, px, t)
+			this.links([e], g.type[e] as Link, color, px, flow)
 			ctx.globalAlpha = 1
 			if (g.type[e] === Link.Depends && (app.selLinks.has(e) || e === app.hoverLink)) animating = true
 		}
@@ -442,7 +450,7 @@ export class Renderer {
 		if (app.candidate >= 0) {
 			animating = true
 			ctx.setLineDash([8 * px, 7 * px])
-			ctx.lineDashOffset = (-t / 25) * px
+			ctx.lineDashOffset = (-flow / 25) * px
 			ctx.strokeStyle = pal.focus
 			ctx.lineWidth = Math.max(2.2, 1.6 * px)
 			ctx.beginPath()

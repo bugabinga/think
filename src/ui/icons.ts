@@ -20,8 +20,6 @@ export const FIT = line(
 export const TRASH = line('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>')
 export const NOTES = line('<path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h6M9 17h3"/>', ' class="sq"')
 export const CLOSE = line('<path d="M6 6l12 12M18 6 6 18"/>', ' class="sq"')
-export const EDIT = line('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/>', ' class="sq"')
-export const DONE = line('<path d="m5 12 5 5 9-10"/>', ' class="sq"')
 export const SMILE = line(
 	'<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><circle cx="9" cy="10" r=".6" fill="currentColor"/><circle cx="15" cy="10" r=".6" fill="currentColor"/>',
 )

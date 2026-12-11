@@ -127,10 +127,15 @@ svg {
 	font-size: 15px;
 	letter-spacing: 0.02em;
 	opacity: 0;
-	transition: opacity 0.4s;
+	visibility: hidden; /* once faded: silent to screen readers */
+	transition:
+		opacity 0.4s,
+		visibility 0s 0.4s;
 }
 .hint.show {
 	opacity: 1;
+	visibility: visible;
+	transition-delay: 0s;
 }
 
 /* selection toolbar */
@@ -818,4 +823,15 @@ svg {
 	font-variant-numeric: tabular-nums;
 	text-align: right;
 	padding-right: 8px;
+}
+
+/* reduced motion: things appear and go at once */
+@media (prefers-reduced-motion: reduce) {
+	*,
+	::before,
+	::after {
+		transition-duration: 0s !important;
+		transition-delay: 0s !important;
+		animation: none !important;
+	}
 }

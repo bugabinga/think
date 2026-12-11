@@ -7,6 +7,8 @@ import { h } from "./dom"
  */
 export class Finder {
 	private before = { sel: [] as number[], view: { x: 0, y: 0, z: 1 } }
+	/** The query matches nothing: Enter has nothing to keep. */
+	private none = false
 	private readonly input = h("input", {
 		type: "search",
 		placeholder: "Find by name",
@@ -27,7 +29,7 @@ export class Finder {
 			e.preventDefault()
 			e.stopPropagation() // ends finding, and nothing else
 			if (e.key === "Escape") this.back(true)
-			else if (this.count.textContent === "none") return // nothing to keep: the query stays, to be fixed
+			else if (this.none) return // nothing to keep: the query stays, to be fixed
 			this.input.blur()
 		})
 		this.input.addEventListener("blur", () => {
@@ -52,7 +54,8 @@ export class Finder {
 		if (q)
 			for (let i = 0; i < g.nodeEnd; i++)
 				if (g.alive(i) && g.title[i].toLocaleLowerCase().includes(q)) found.push(i)
-		this.count.textContent = !q ? "" : found.length ? `${found.length}` : "none"
+		this.none = !!q && !found.length
+		this.count.textContent = !q ? "" : this.none ? "none" : `${found.length}`
 		if (!found.length) return this.back(true) // nothing found: back to what was selected, and where
 		app.select(found)
 		this.fit(found)

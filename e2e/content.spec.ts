@@ -348,3 +348,17 @@ test("renaming a node at the screen's edge, zoomed in, brings it into view", asy
 		.poll(async () => ((await page.locator(".namer").boundingBox()) as { x: number }).x)
 		.toBeGreaterThanOrEqual(0)
 })
+
+test("with reduced motion nothing pops or flows; Space opens the notes like Enter", async ({ page }) => {
+	await page.emulateMedia({ reducedMotion: "reduce" })
+	await page.mouse.click(600, 400)
+	await page.keyboard.type("Calm")
+	await page.keyboard.press("Enter")
+	await page.waitForTimeout(100) // a frame drawn
+	expect(await page.evaluate(() => [window.think.app.born.size, window.think.app.fx.length])).toEqual([0, 0])
+	await expect(page.locator("#hint")).toBeHidden()
+	await page.keyboard.press("Enter") // the sheet
+	await page.getByRole("button", { name: "Edit notes" }).focus()
+	await page.keyboard.press(" ")
+	await expect(page.getByRole("textbox", { name: "Notes" })).toBeFocused()
+})

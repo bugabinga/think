@@ -155,8 +155,8 @@ export class Simulation {
 
 	/**
 	 * Called after each frame's steps: true once the layout came to rest, so it can sleep. At rest means
-	 * no node got 2 px further over the last half second since the last stir (speed alone misses a
-	 * layout that jitters in place: fast, but going nowhere), or exhausted.
+	 * no node got SETTLE_DRIFT px further in the last SETTLE_TIME s since the last stir (speed alone misses
+	 * a layout that jitters in place: fast, but going nowhere), or exhausted.
 	 */
 	settled(): boolean {
 		if (this.exhausted) return true
@@ -251,7 +251,7 @@ export class Simulation {
 		return this.seed / 4294967296 - 0.5
 	}
 
-	/** Advances by dt seconds; returns the fastest node speed (px/s), for sleeping. */
+	/** Advances by dt seconds; returns the fastest node speed (px/s), a measure for tests and tuning. */
 	step(dt: number): number {
 		if (this.plantLeft > 0) {
 			this.plantLeft -= dt

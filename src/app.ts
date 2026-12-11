@@ -41,10 +41,8 @@ export class App {
 
 	/** A node just placed and selected, not chosen since: a tap on empty space places the next one. */
 	fresh = -1
-	/** A node whose group the view keeps in sight while it settles after a link; -1 for none. */
-	follow = -1
-	/** Follow only the followed node, not its whole group (a name being typed in place). */
-	followAlone = false
+	/** Nodes the view keeps in sight while they settle: a group after a link, a node being named. */
+	follow: number[] = []
 	hoverLink = -1
 	/** The node under the mouse: named when zoomed too far out for labels. */
 	hoverNode = -1
@@ -109,19 +107,15 @@ export class App {
 	/** The view moved: a frame, and the view goes with the next save. The user's own move ends following. */
 	moved() {
 		this.dirty = this.viewMoved = true
-		this.follow = -1
+		this.follow = []
 	}
 
-	/** Eases the view toward the followed group (or node) when it drifts off a `w`×`h` screen, if it fits there. */
+	/** Eases the view toward the followed nodes when they drift off a `w`×`h` screen, if they fit there. */
 	keepInView(w: number, h: number) {
 		const { g, view: v } = this
-		const f = this.follow
-		if (f < 0 || this.dragging) return
-		if (!g.alive(f)) {
-			this.follow = -1
-			return
-		}
-		const nodes = (!this.followAlone && this.sim.topo.groups.find((gr) => gr.nodes.includes(f))?.nodes) || [f]
+		if (this.dragging) return
+		const nodes = this.follow.filter((i) => g.alive(i))
+		if (!nodes.length) return
 		const [x0, y0, x1, y1] = g.bounds(nodes)
 		const mx = (w / 2 - 40) / v.z // half the screen, less room for the corner buttons and toolbar
 		const my = (h / 2 - 64) / v.z
@@ -179,7 +173,8 @@ export class App {
 		for (const i of this.selNodes) if (!keep || !this.g.alive(i)) this.selNodes.delete(i)
 		this.selLinks.clear()
 		this.born.clear()
-		this.candidate = this.hoverLink = this.hoverNode = this.fresh = this.follow = -1
+		this.candidate = this.hoverLink = this.hoverNode = this.fresh = -1
+		this.follow = []
 		this.editKey = "" // a title edit recorded against the old document goes on as its own step
 		this.ghost = []
 		this.dirty = true
@@ -279,8 +274,7 @@ export class App {
 			this.fx.push({ k: "link", a: s, b: target, t0, d: 450 })
 		}
 		this.fx.push({ k: "ring", i: target, t0, d: 320 })
-		this.follow = target
-		this.followAlone = false
+		this.follow = this.sim.sync().groups.find((gr) => gr.nodes.includes(target))?.nodes ?? [target]
 		// the target holds while what was linked finds its place around it: held, a light leaf just dropped
 		// would shove a heavy hub across the canvas
 		this.sim.plant([target])
@@ -347,7 +341,7 @@ export class App {
 	}
 
 	setTitle(i: number, title: string) {
-		const t = clip(title.trim(), LIMITS.title) // spaces around a name are typos; the field keeps them while typing
+		const t = clip(title.trim(), LIMITS.title).trimEnd() // spaces around a name are typos; the field keeps them while typing
 		if (this.g.title[i] === t) return
 		this.commit(`title:${i}`)
 		this.g.title[i] = t

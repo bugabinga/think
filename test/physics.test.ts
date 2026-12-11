@@ -5,6 +5,15 @@ import { Simulation, STEP } from "../src/core/physics"
 import { generate, rng } from "./gen"
 import { metrics } from "./metrics"
 
+/** Seconds until the frame loop would put the layout to sleep: it asks after each frame (two steps). */
+const settleTime = (s: Simulation) => {
+	for (let k = 1; k <= 120 * 25; k++) {
+		s.step(STEP)
+		if (k % 2 === 0 && s.settled()) return k * STEP
+	}
+	return Number.POSITIVE_INFINITY
+}
+
 function sim(name: string, seed: number, steps: number) {
 	const g = new Graph()
 	load(g, generate(name, seed))
@@ -130,11 +139,7 @@ describe("forces", () => {
 			const b = g.addNode(60, -7)
 			g.hw[a] = g.hw[b] = hw
 			g.addLink(a, b)
-			const s = new Simulation(g)
-			let still = 0
-			let k = 0
-			for (; k < 120 * 20 && still < 90; k++) still = s.step(STEP) < 4 ? still + 1 : 0
-			expect(k / 120).toBeLessThan(6) // seconds until the frame loop would put it to sleep
+			expect(settleTime(new Simulation(g))).toBeLessThan(6)
 		}
 	})
 
@@ -385,14 +390,6 @@ describe("thawing", () => {
 })
 
 describe("settling", () => {
-	const settleTime = (s: Simulation) => {
-		for (let k = 1; k <= 120 * 25; k++) {
-			s.step(STEP)
-			if (k % 2 === 0 && s.settled()) return k * STEP // as the frame loop asks: after each frame
-		}
-		return Number.POSITIVE_INFINITY
-	}
-
 	it("comes to rest once nothing moves, measured from the last stir", () => {
 		const g = new Graph()
 		const a = g.addNode(0, 0)

@@ -35,7 +35,7 @@ describe("keyboard navigation", () => {
 		reveal(a, 800, 600, n)
 		expect(a.view.x).toBe(0)
 		reveal(a, 800, 600, far)
-		expect([a.view.x, a.follow]).toEqual([5000, -1])
+		expect([a.view.x, a.follow]).toEqual([5000, []])
 	})
 })
 
