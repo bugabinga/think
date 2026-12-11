@@ -98,10 +98,17 @@ export function startSession(app: App) {
 		if (viewing) await home()
 	}
 
-	const keep = async () => {
+	/** Keeps the shared canvas as yours; asks first (`sure` false) when that replaces one with nodes. */
+	const keep = async (sure = false) => {
 		const got = await own()
 		if (!got || !viewing) return
 		const previous = got.doc
+		const n = previous?.nodes.length ?? 0
+		if (n && !sure)
+			return toast(`This replaces your own canvas (${n.toLocaleString()} node${n === 1 ? "" : "s"}).`, [
+				["Replace mine", () => keep(true)],
+				["Cancel", () => {}],
+			])
 		clearHash()
 		viewing = false
 		banner.hidden = true
@@ -120,7 +127,7 @@ export function startSession(app: App) {
 			8000,
 		)
 	}
-	$("keep").onclick = keep
+	$("keep").onclick = () => keep()
 	$("back").onclick = async () => {
 		const edited = warned ? app.doc() : null // changes to the shared canvas, never saved
 		const hash = location.hash

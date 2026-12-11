@@ -59,6 +59,8 @@ test("the first change to a shared canvas says it is not saved, and offers to ke
 	await page.mouse.click(300, 600)
 	await expect(page.locator("#toast")).toContainText("not saved unless you keep it")
 	await page.locator("#keep").click()
+	await expect(page.locator("#toast")).toContainText("replaces your own canvas (1 node)")
+	await page.getByRole("button", { name: "Replace mine" }).click()
 	await expect(page.locator("#banner")).toBeHidden()
 	await expect.poll(() => stored(page)).toEqual(["SHARED", ""])
 	// keeping replaced your own canvas: it is the oldest undo step, under the edits made to the share

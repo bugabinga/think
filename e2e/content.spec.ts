@@ -113,6 +113,7 @@ test("a share link opens the canvas without touching your own, until you keep it
 	// keep it: it replaces the own canvas and survives a reload
 	await page.goto(url)
 	await page.locator("#keep").click()
+	await page.getByRole("button", { name: "Replace mine" }).click() // yours had nodes: asked first
 	await expect(page.locator("#banner")).toBeHidden()
 	await page.mouse.click(1000, 100)
 	await page.keyboard.press("Escape")
