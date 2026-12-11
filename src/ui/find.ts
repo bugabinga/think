@@ -52,7 +52,7 @@ export class Finder {
 			for (let i = 0; i < g.nodeEnd; i++)
 				if (g.alive(i) && g.title[i].toLocaleLowerCase().includes(q)) found.push(i)
 		this.count.textContent = !q ? "" : found.length ? `${found.length}` : "none"
-		if (!found.length) return this.back(!q) // nothing found: what was selected stays, and where it was
+		if (!found.length) return this.back(true) // nothing found: back to what was selected, and where
 		app.select(found)
 		this.fit(found)
 	}

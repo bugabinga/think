@@ -36,7 +36,10 @@ const EXHAUST = 20
  */
 const HOPS = 2
 const HEAT = 240
-/** Radius of a ring around a node with `deg` links, wide enough for neighbours of radius `r` side by side. */
+/**
+ * How far out a node's `deg` neighbours of size `r` must sit to fit around it side by side: its links
+ * hold them all at one distance, on one ring.
+ */
 const ring = (deg: number, r: number) => (deg * (r + 10)) / Math.PI
 
 /** A link this stretched (relative) between a warm and a frozen node thaws the frozen one: a drag pulls. */
@@ -80,6 +83,8 @@ export class Simulation {
 	private stepCount = 0
 	/** Seconds since the last interaction. */
 	private idle = 0
+	/** Some node was warm at the last step: with none, a step has nothing to move and costs nothing. */
+	private anyWarm = true
 	private seed = 1
 
 	constructor(
@@ -101,7 +106,9 @@ export class Simulation {
 			}
 			this.strain = keep(this.strain)
 			this.hold = keep(this.hold)
+			const had = this.base.length
 			this.base = keep(this.base)
+			this.base.fill(-1, had) // not measured yet
 			this.linkNext = new Int32Array(n)
 			this.linkHead = new Int32Array(buckets(n))
 			this.mid = new Float64Array(n * 2)
@@ -135,7 +142,9 @@ export class Simulation {
 	freeze() {
 		this.sync()
 		this.cold.fill(EXHAUST + 1)
+		this.base.fill(-1) // link ids may have changed: each link's resting stretch is measured afresh
 		this.gridStale = true
+		this.anyWarm = false
 	}
 
 	/**
@@ -144,6 +153,7 @@ export class Simulation {
 	 */
 	stir(nodes?: Iterable<number>) {
 		this.idle = 0
+		this.anyWarm = true
 		const g = this.g
 		this.sync()
 		const cold = this.cold
@@ -210,6 +220,10 @@ export class Simulation {
 			this.plantLeft -= dt
 			if (this.plantLeft <= 0) this.unplant()
 		}
+		if (!this.anyWarm) {
+			this.idle += dt
+			return 0
+		}
 		const g = this.g
 		const c = this.cfg
 		const { x, y, vx, vy, flags, degree } = g
@@ -240,9 +254,11 @@ export class Simulation {
 			const ra = g.radius(a)
 			const rb = g.radius(b)
 			// never shorter than the two nodes side by side, nor than the ring a hub's links need for its
-			// neighbours to sit around it without overlapping: a short link otherwise holds them on top of each other
+			// neighbours to sit around it without overlapping (big for many long titles, as it must be: a
+			// smaller ring was measured to leave them overlapping): a short link holds them on top of each other
 			const rest = Math.max((c.rest + ra + rb) * lenF, ra + rb + 20, ring(degree[a], rb), ring(degree[b], ra))
 			const s = (d - rest) / rest
+			if (this.base[e] < 0) this.base[e] = Math.max(s, 0) // as found: its rest, not a pull
 			if (fa !== fb && s - this.base[e] > THAW) {
 				// pulled far: what it pulls on comes along, and so on down the line
 				if (fa) cold[a] = cold[b]
@@ -360,12 +376,14 @@ export class Simulation {
 
 		this.idle += dt
 		let maxV = 0
+		let warmNodes = 0
 		let coldAt = -1
 		let damp = 1
 		for (let i = 0; i < g.nodeEnd; i++) {
 			if (!(flags[i] & F.Alive) || degree[i] === 0) continue
 			cold[i] += dt
 			const t = cold[i]
+			if (t <= EXHAUST) warmNodes++
 			if (flags[i] & (F.Pinned | F.Held) || t > EXHAUST) {
 				vx[i] = vy[i] = 0 // held in place, or frozen: no speed builds up to carry it off later
 				continue
@@ -390,6 +408,7 @@ export class Simulation {
 			y[i] += uy * dt
 			if (v > maxV) maxV = v
 		}
+		this.anyWarm = warmNodes > 0
 		return maxV
 	}
 

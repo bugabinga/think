@@ -338,3 +338,48 @@ describe("room for wide nodes", () => {
 		expect(pills(g)).toBe(0)
 	})
 })
+
+describe("stability", () => {
+	const settled = (g: Graph) => {
+		const s = new Simulation(g)
+		for (let k = 0; k < 3600; k++) s.step(STEP)
+		for (let i = 0; i < g.nodeEnd; i++) expect(Number.isFinite(g.x[i]) && Number.isFinite(g.y[i])).toBe(true)
+		let close = 0
+		for (let i = 0; i < g.nodeEnd; i++)
+			for (let j = i + 1; j < g.nodeEnd; j++) if (Math.hypot(g.x[i] - g.x[j], g.y[i] - g.y[j]) < 40) close++
+		return close
+	}
+	it("200 nodes stacked on one point spread out without blowing up", () => {
+		const g = new Graph()
+		for (let i = 0; i < 200; i++) {
+			g.addNode(0, 0)
+			if (i) g.addLink(i - 1, i, Link.Group)
+		}
+		expect(settled(g)).toBe(0)
+	})
+	it("a hub of 300 spreads them around it, no farther than needed", () => {
+		const g = new Graph()
+		const hub = g.addNode(0, 0)
+		for (let i = 0; i < 300; i++) g.addLink(hub, g.addNode(Math.cos(i) * 50, Math.sin(i) * 50), Link.Group)
+		expect(settled(g)).toBe(0)
+		let far = 0
+		for (let i = 1; i <= 300; i++) far = Math.max(far, Math.hypot(g.x[i], g.y[i]))
+		expect(far).toBeLessThan((300 * 36) / Math.PI) // no farther than one ring of them needs
+	})
+})
+
+describe("thawing", () => {
+	it("a link loaded long thaws nothing: only a pull beyond how it was found does", () => {
+		const g = new Graph()
+		const xs = [0, 100, 200, 1400, 1500]
+		for (const x of xs) g.addNode(x, 0)
+		for (let i = 1; i < xs.length; i++) g.addLink(i - 1, i, Link.Group)
+		const s = new Simulation(g)
+		s.freeze() // loaded so: the link 2–3 long, as it was left
+		s.stir([0]) // warms 0, 1, 2
+		// a quarter second: the warm end has not reached it, so nothing but a thaw could move it
+		for (let k = 0; k < 30; k++) s.step(STEP)
+		expect(g.x[3]).toBe(1400)
+		expect(g.x[4]).toBe(1500)
+	})
+})

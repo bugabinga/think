@@ -44,8 +44,6 @@ export class App {
 	/** A node whose group the view keeps in sight while it settles after a link; -1 for none. */
 	follow = -1
 	hoverLink = -1
-	/** Links torn by yanking, counted by whoever drags. */
-	tears = 0
 	/** The node under the mouse: named when zoomed too far out for labels. */
 	hoverNode = -1
 	candidate = -1
@@ -73,7 +71,6 @@ export class App {
 		this.cfg = config(cfg)
 		this.sim = new Simulation(this.g, this.cfg)
 		this.sim.onTear = (e) => {
-			this.tears++
 			this.tearFx(e)
 			this.selLinks.delete(e)
 			if (e === this.hoverLink) this.hoverLink = -1 // its slot goes to the next link made
@@ -231,10 +228,10 @@ export class App {
 		this.moved()
 	}
 
-	/** Sizes every node to its content, e.g. once a font has loaded; true if any size changed. */
+	/** Sizes every node to its content, e.g. once a font has loaded; returns those whose size changed. */
 	refit() {
-		let changed = false
-		for (let i = 0; i < this.g.nodeEnd; i++) if (this.g.alive(i)) changed = this.fit(i) || changed
+		const changed: number[] = []
+		for (let i = 0; i < this.g.nodeEnd; i++) if (this.g.alive(i) && this.fit(i)) changed.push(i)
 		this.dirty = true
 		return changed
 	}

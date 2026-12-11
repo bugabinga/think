@@ -134,7 +134,8 @@ onThemeChange(() => {
 // a title in a script whose font subset arrives later was measured in a fallback font
 document.fonts.addEventListener("loadingdone", () => {
 	renderer.remeasure()
-	if (app.refit()) app.wake() // wider nodes may now overlap
+	const wider = app.refit()
+	if (wider.length) app.wake(wider) // they may now overlap: only around them
 })
 whenIconsLoad(() => {
 	app.dirty = true

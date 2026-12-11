@@ -53,6 +53,7 @@ export function undoable(app: App, nodes: number, links: number, cut = "Cut") {
 
 /** Deletes the selection, saying so. `record` false: the gesture already recorded undo history. */
 export function deleteSelected(app: App, record = true) {
+	if (app.dragging) return // a second finger on the bin button: what is dragged stays
 	const nodes = app.selNodes.size
 	const links = app.selLinks.size
 	app.deleteSelection(record)

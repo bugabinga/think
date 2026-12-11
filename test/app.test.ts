@@ -223,3 +223,22 @@ describe("undo and the layout", () => {
 		expect(warm).toBe(0)
 	})
 })
+
+describe("a loaded canvas stays put", () => {
+	it("one edit after loading moves only what is near it", () => {
+		const a = app()
+		a.replace(generate("big", 4))
+		a.wake()
+		for (let k = 0; k < 3000; k++) a.sim.step(1 / 120)
+		const doc = a.doc()
+		doc.links.reverse() // as after a reload: links get other ids
+		a.replace(doc)
+		const x0 = Float64Array.from(a.g.x)
+		const y0 = Float64Array.from(a.g.y)
+		a.setTitle(0, "x")
+		for (let k = 0; k < 2400; k++) a.sim.step(1 / 120)
+		let moved = 0
+		for (let i = 0; i < a.g.nodeEnd; i++) if (Math.hypot(a.g.x[i] - x0[i], a.g.y[i] - y0[i]) > 5) moved++
+		expect(moved).toBeLessThan(30) // of 600
+	})
+})

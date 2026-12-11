@@ -103,6 +103,8 @@ export class Input {
 	private nearAtGrab = new Map<number, number>()
 	/** How far (screen px) the drag has gone from where it began: a short one links nothing. */
 	private travel = 0
+	/** Links when the drag began: fewer at its end were torn on the way. */
+	private linksAtGrab = 0
 
 	constructor(
 		private app: App,
@@ -367,7 +369,7 @@ export class Input {
 		}
 		this.last = this.r.toWorld(pr.sx, pr.sy)
 		this.travel = 0
-		app.tears = 0
+		this.linksAtGrab = app.g.linkCount
 		this.nearAtGrab.clear()
 		this.scanTargets(true)
 		this.trail = [{ t: now(), x: pr.sx, y: pr.sy }]
@@ -509,7 +511,8 @@ export class Input {
 			if (app.trashHot) {
 				deleteSelected(app, false)
 			} else if (app.candidate >= 0) app.link(app.ghost, app.candidate, false)
-			else undoable(app, 0, app.tears, "Tore") // a yank can tear links unseen: say so, with a way back
+			// a yank can tear links unseen: say so, with a way back (to before the drag: tearing was part of it)
+			else undoable(app, 0, this.linksAtGrab - app.g.linkCount, "Tore")
 		}
 		app.candidate = -1
 		app.ghost = []
